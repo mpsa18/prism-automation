@@ -13,7 +13,6 @@ prism-linux-armv7/
 ├── LICENSE — the Prism Community edition license
 ├── THIRD_PARTY_NOTICES.md — third-party license texts
 ├── SHA256SUMS — checksums of every shipped file
-├── docs/ — user guides (English)
 ├── examples/tour/ — a complete project that runs without hardware
 └── prism/ — the platform working folder (instance)
     ├── prism — the main program
@@ -61,8 +60,8 @@ cd prism
 ./devtools/sniffer/prism-sniff            # run the sniffer
 ```
 
-More: `docs/03_tooling/01_BENCH_TOOLS.md`, `docs/03_tooling/04_SCANNER.md` and
-`docs/03_tooling/05_SNIFFER.md`. Configurator: `docs/03_tooling/06_DEVTOOLS.md`.
+More: `../docs/03_tooling/01_BENCH_TOOLS.md`, `../docs/03_tooling/04_SCANNER.md` and
+`../docs/03_tooling/05_SNIFFER.md`. Configurator: `../docs/03_tooling/06_DEVTOOLS.md`.
 
 ## 2. Equipment configurator — `prism-devtools`
 
@@ -92,7 +91,7 @@ cd prism
 ./devtools/tooling/prism-devtools generate tags --help
 ```
 
-More: `docs/03_tooling/06_DEVTOOLS.md`.
+More: `../docs/03_tooling/06_DEVTOOLS.md`.
 
 ## 3. Platform — `prism`
 
@@ -176,17 +175,20 @@ MQTT and OPC UA. Details in `examples/tour/README.md`.
 
 This is Prism Community edition: up to **128 active tags** per instance without
 a license file. Above the limit a 60-minute demo window runs; commercial keys
-are not sold yet. Details: `docs/06_operations/01_LICENSING.md`.
+are not sold yet. Details: `../docs/06_operations/01_LICENSING.md`.
 
 ## Documentation
 
-Start with `docs/01_getting_started/01_OVERVIEW.md`. Then pick by task:
+Documentation is shared by all platforms: it lives in `../docs/` at the release
+root or in the separate `prism-<version>-docs.zip`.
 
-- `docs/02_communication/01_DEVICES.md` — protocols and tags;
-- `docs/04_logic/02_ALARMS.md` — alarms;
-- `docs/04_logic/01_RHAI.md` — scripts and virtual tags;
-- `docs/02_communication/02_MQTT.md` and `docs/02_communication/03_OPC_UA.md` — northbound;
-- `docs/03_tooling/01_BENCH_TOOLS.md` — the whole toolset and debugging without hardware;
-- `docs/03_tooling/06_DEVTOOLS.md` — the configurator: generators, scaffold, import.
+Start with `../docs/01_getting_started/01_OVERVIEW.md`. Then pick by task:
 
-The guides in `docs/` are in English.
+- `../docs/02_communication/01_DEVICES.md` — protocols and tags;
+- `../docs/04_logic/02_ALARMS.md` — alarms;
+- `../docs/04_logic/01_RHAI.md` — scripts and virtual tags;
+- `../docs/02_communication/02_MQTT.md` and `../docs/02_communication/03_OPC_UA.md` — northbound;
+- `../docs/03_tooling/01_BENCH_TOOLS.md` — the whole toolset and debugging without hardware;
+- `../docs/03_tooling/06_DEVTOOLS.md` — the configurator: generators, scaffold, import.
+
+The guides in `../docs/` are in English.

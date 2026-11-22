@@ -13,7 +13,6 @@ prism-linux-armv7-musl/
 ├── LICENSE — лицензия Prism (Community edition)
 ├── THIRD_PARTY_NOTICES.md — лицензии сторонних библиотек
 ├── SHA256SUMS — контрольные суммы всех файлов
-├── docs/ — главы документации (на английском)
 ├── examples/tour/ — готовый пример, работает без железа
 └── prism/ — рабочая папка платформы (инстанс)
     ├── prism — главная программа
@@ -61,8 +60,8 @@ cd prism
 ./devtools/sniffer/prism-sniff            # запустить сниффер
 ```
 
-Подробно: `docs/03_tooling/01_BENCH_TOOLS.md`, `docs/03_tooling/04_SCANNER.md` и
-`docs/03_tooling/05_SNIFFER.md`. Конфигуратор: `docs/03_tooling/06_DEVTOOLS.md`.
+Подробно: `../docs/03_tooling/01_BENCH_TOOLS.md`, `../docs/03_tooling/04_SCANNER.md` и
+`../docs/03_tooling/05_SNIFFER.md`. Конфигуратор: `../docs/03_tooling/06_DEVTOOLS.md`.
 
 ## 2. Конфигуратор оборудования — `prism-devtools`
 
@@ -92,7 +91,7 @@ cd prism
 ./devtools/tooling/prism-devtools generate tags --help
 ```
 
-Подробно: `docs/03_tooling/06_DEVTOOLS.md`.
+Подробно: `../docs/03_tooling/06_DEVTOOLS.md`.
 
 ## 3. Платформа — `prism`
 
@@ -179,17 +178,20 @@ cd examples/tour
 Это Prism Community edition: до **128 активных тегов** на инстанс без
 лицензионного файла. Выше лимита включается 60-минутный демо-режим;
 коммерческие ключи пока не продаются. Подробности:
-`docs/06_operations/01_LICENSING.md`.
+`../docs/06_operations/01_LICENSING.md`.
 
 ## Документация
 
-Начните с `docs/01_getting_started/01_OVERVIEW.md`. Дальше — по задачам:
+Документация общая для всех платформ: она лежит в `../docs/` в корне релиза
+или в отдельном `prism-<version>-docs.zip`.
 
-- `docs/02_communication/01_DEVICES.md` — протоколы и теги;
-- `docs/04_logic/02_ALARMS.md` — алармы;
-- `docs/04_logic/01_RHAI.md` — скрипты и виртуальные теги;
-- `docs/02_communication/02_MQTT.md` и `docs/02_communication/03_OPC_UA.md` — northbound;
-- `docs/03_tooling/01_BENCH_TOOLS.md` — весь тулинг и отладка без железа;
-- `docs/03_tooling/06_DEVTOOLS.md` — конфигуратор: генераторы, scaffold, импорт.
+Начните с `../docs/01_getting_started/01_OVERVIEW.md`. Дальше — по задачам:
 
-Главы в `docs/` на английском языке.
+- `../docs/02_communication/01_DEVICES.md` — протоколы и теги;
+- `../docs/04_logic/02_ALARMS.md` — алармы;
+- `../docs/04_logic/01_RHAI.md` — скрипты и виртуальные теги;
+- `../docs/02_communication/02_MQTT.md` и `../docs/02_communication/03_OPC_UA.md` — northbound;
+- `../docs/03_tooling/01_BENCH_TOOLS.md` — весь тулинг и отладка без железа;
+- `../docs/03_tooling/06_DEVTOOLS.md` — конфигуратор: генераторы, scaffold, импорт.
+
+Главы в `../docs/` на английском языке.
