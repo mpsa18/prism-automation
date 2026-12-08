@@ -1,3 +1,3 @@
 * text=auto eol=lf
 
-*.rhai linguist-detectable=false
+*.rhai linguist-vendored linguist-detectable=false
