@@ -114,15 +114,6 @@ The full guide — templates, adding devices and tags, running several
 instances, upgrading — is `README-NEW-INSTANCE.md` in the release assets
 (also `docs/01_getting_started/05_NEW_INSTANCE.md` in later builds).
 
-Prefer a template project? `prism-devtools init` scaffolds `config/` and
-`scripts/` with `empty`, `minimal`, `standard` or `full` presets:
-
-```bash
-prism/devtools/tooling/prism-devtools init --project my-project --template standard --out my-project
-cp prism/prism.exe my-project/          # Linux/macOS: cp prism/prism my-project/
-cp -R prism/devtools my-project/
-```
-
 ## What is inside
 
 ```text
