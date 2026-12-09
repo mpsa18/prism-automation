@@ -2,3 +2,4 @@
 
 *.rhai linguist-vendored linguist-detectable=false
 *.sh linguist-vendored linguist-detectable=false
+# Release mirror: bundled deploy scripts are part of the signed tree.
