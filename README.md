@@ -9,7 +9,8 @@ and exposes it to SCADA and IT systems over MQTT, OPC UA, Sparkplug B,
 SQL and Rhai scripts. Configuration is plain TOML: no installer, no database.
 
 Logic that outgrows TOML and Rhai runs as sandboxed **WebAssembly components**:
-custom device drivers, compute blocks, ML inference and report renderers.
+custom device drivers, compute blocks and report renderers. ML inference is
+available as an experimental plugin kind.
 
 ## Download
 
@@ -74,19 +75,28 @@ resolves these paths relative to the binary, so every project lives in its own
 folder.
 
 1. Unpack the archive.
-2. Copy the empty instance that ships in `prism/`:
+2. Copy the empty instance that ships in `prism/`, or create a project from
+   scratch:
 
 ```bash
+# copy the bundled instance
 cp -R prism my-project
 cd my-project
+
+# or scaffold a new skeleton
+mkdir my-project
+cp prism/prism my-project/        # Windows: copy prism\prism.exe
+cd my-project
+./prism init
 ```
 
 ```powershell
+# Windows PowerShell
 Copy-Item -Recurse prism my-project
 cd my-project
 ```
 
-3. Open `config/00_core/00_app.toml` and set a unique `instance_name`:
+3. Set a unique `instance_name` in `config/00_core/00_app.toml`:
 
 ```toml
 [system]
@@ -125,15 +135,13 @@ THIRD_PARTY_NOTICES.md third-party license texts
 SHA256SUMS             archive checksums
 ```
 
-`prism/devtools/` contains `prism-sim`, `prism-dbg`, `prism-scan`,
-`prism-sniff` and `prism-devtools`.
+`prism/devtools/` contains `prism-sim`, `prism-dbg`, `prism-scan` and
+`prism-sniff`.
 
-## Three entry points
+## Two entry points
 
 - **Network and address analysis** — `prism-scan` and `prism-sniff` discover
   devices and observe bus traffic without writing to equipment.
-- **Equipment configurator** — `prism-devtools` scaffolds projects, tags,
-  alarms and northbound configuration.
 - **Platform** — `prism` reads the field, evaluates scripts, runs WASM modules,
   raises alarms and serves MQTT / OPC UA.
 
@@ -144,14 +152,12 @@ A module implements a WIT contract, so it can be written in Rust or any other
 language with Component Model support. The core keeps ownership of the
 dangerous parts: ports, sockets, files, the tag registry and licensing.
 
-Four kinds of modules exist:
-
-| Kind | ABI | What it owns | Config folder | Typical use |
+| Kind | ABI | Status | What it owns | Config folder |
 |---|---|---|---|---|
-| Device driver (`source`) | `prism:device@0.1` | devices and their tags; the core opens the serial port | `config/03_wasm/01_source/<module>/` | text protocols, checksums, line parsers, custom instruments |
-| Compute | `prism:compute@0.2` | no tags of its own; reads and writes assigned tags | `config/03_wasm/02_compute/<module>/` | Kalman/FFT, soft sensors, calibration, MPC, SCADA logic |
-| ML inference | `prism:ml@0.1` | no tags; receives a feature vector, returns outputs | `config/03_wasm/03_ml/<module>/` | ONNX models with Tract, anomaly detection |
-| Report | `prism:report@0.1` | no tag, filesystem or network access | `config/03_wasm/04_report/<module>/` | XLSX protocol and shift reports |
+| Device driver (`source`) | `prism:device@0.1` | stable | devices and their tags; the core opens the serial port | `config/03_wasm/01_source/<module>/` |
+| Compute | `prism:compute@0.2` | stable | no tags of its own; reads and writes assigned tags | `config/03_wasm/02_compute/<module>/` |
+| Report | `prism:report@0.1` | stable | no tag, filesystem or network access | `config/03_wasm/04_report/<module>/` |
+| ML inference | `prism:ml@0.1` | **experimental** | no tags; receives a feature vector, returns outputs | `config/03_wasm/03_ml/<module>/` |
 
 Important properties:
 
@@ -166,8 +172,9 @@ Important properties:
 - **Versioned separately.** A `.wasm` artifact and an ML model are ordinary
   files. Replacing them does not require rebuilding or restarting Prism;
   hot reloads are confirmation-gated.
-- **ML is asynchronous by construction.** Inference runs off the control loop;
-  it is not used as a synchronous controller.
+- **ML is experimental and asynchronous.** Inference runs off the control loop;
+  it is not used as a synchronous controller. The ABI may change in a minor
+  release.
 - **Reports are data-first.** The core reads the tags named in the config and
   assembles the document; the WASM renderer only produces the XLSX bytes,
   written under `data/reports/`.
@@ -175,11 +182,11 @@ Important properties:
 Rule of thumb: light logic, interlocks and computed tags belong in Rhai; heavy
 processing or logic that must be a versioned artifact belongs in a WASM module.
 
-The release ships `plugins/` and commented examples under `config/03_wasm/`.
-`prism-devtools ml new <name>` scaffolds an ML plugin; `prism-devtools scaffold
-device --protocol wasm` creates a device-plugin module. A device driver and a
-compute block that need each other are two modules linked through the tag
-registry — the driver owns tags, the compute block consumes them.
+The contracts and Rust SDK are published in
+[`prism-sdk`](https://github.com/mpsa18/prism-sdk). The release ships `plugins/`
+and commented examples under `config/03_wasm/`. A device driver and a compute
+block that need each other are two modules linked through the tag registry —
+the driver owns tags, the compute block consumes them.
 
 ## Plugins
 
@@ -200,11 +207,10 @@ Start with `docs/01_getting_started/01_OVERVIEW.md`.
 - New instances: `README-NEW-INSTANCE.md` (release asset) and
   `docs/01_getting_started/05_NEW_INSTANCE.md`
 - Bench tools: `docs/03_tooling/01_BENCH_TOOLS.md`
-- Configurator: `docs/03_tooling/06_DEVTOOLS.md`
 - WASM compute modules: `docs/05_wasm/01_PLUGIN_SDK.md`
 - WASM device drivers: `docs/05_wasm/02_DEVICE_DRIVERS.md`
-- ML inference: `docs/05_wasm/03_ML.md`
 - Excel reports: `docs/05_wasm/04_REPORTS.md`
+- Plugin contracts and SDK: [`prism-sdk`](https://github.com/mpsa18/prism-sdk)
 
 The guides are in English; the release also contains `README-RU.md`.
 
