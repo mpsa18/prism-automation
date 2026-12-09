@@ -183,22 +183,23 @@ Rule of thumb: light logic, interlocks and computed tags belong in Rhai; heavy
 processing or logic that must be a versioned artifact belongs in a WASM module.
 
 The contracts and Rust SDK are published in
-[`prism-sdk`](https://github.com/mpsa18/prism-sdk). The release ships `plugins/`
-and commented examples under `config/03_wasm/`. A device driver and a compute
-block that need each other are two modules linked through the tag registry —
-the driver owns tags, the compute block consumes them.
+[`prism-sdk`](https://github.com/mpsa18/prism-sdk). The platform instance keeps
+an empty `plugins/` folder for installed artifacts, and commented examples live
+under `config/03_wasm/`. A device driver and a compute block that need each
+other are two modules linked through the tag registry — the driver owns tags,
+the compute block consumes them.
 
 ## Plugins
 
-Optional WASM modules published next to the platform:
+Ready-to-install WASM modules live in
+[`prism-plugins`](https://github.com/mpsa18/prism-plugins):
 
-- [pamas-s40](plugins/pamas-s40/) — PAMAS S40 particle counter (device driver,
-  ABI `prism:device@0.1`): serial port, 16 size channels, GOST 17216 class and
-  measurement time. Also attached to the latest release as
-  `pamas_s40-0.1.0.zip`.
+- [pamas-s40](https://github.com/mpsa18/prism-plugins/tree/main/packages/pamas-s40) —
+  PAMAS S40 particle counter (device driver, ABI `prism:device@0.1`): serial
+  port, 16 size channels, GOST 17216 class and measurement time. The package
+  contains a prebuilt signed `.wasm`, a sample `config/` and documentation.
 
-More plugins will appear under [`plugins/`](plugins/). Each folder is
-self-contained: a prebuilt `.wasm`, a sample `config/` and documentation.
+Closed, critical plugins are distributed as prebuilt `.wasm` only.
 
 ## Documentation
 
