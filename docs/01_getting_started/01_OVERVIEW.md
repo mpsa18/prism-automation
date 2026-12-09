@@ -11,6 +11,7 @@ required for a normal project.
 | What you want | What Prism does |
 |---|---|
 | Read a PLC or a meter | Modbus TCP/RTU/ASCII, S7comm, OPC UA client devices |
+| Be a device for a PLC or SCADA | Modbus RTU/ASCII/TCP slave/server lines and S7comm server lines (`line.toml`) |
 | Collect all values in one place | one tag registry with value, quality and timestamp for every tag |
 | Show values in SCADA | MQTT channels or an OPC UA server |
 | Calculate or transform values | virtual tags and small Rhai scripts |
@@ -131,9 +132,9 @@ stand-01/
 ├── config/                   all settings, text files only
 │   ├── 00_core/
 │   │   └── 00_app.toml       identity, logging, license paths, debug API
-│   ├── 01_southbound/        what Prism reads: devices and their tags
-│   │   ├── 01_modbus/        Modbus TCP / RTU / ASCII devices
-│   │   ├── 02_s7comm/        Siemens S7 PLCs
+│   ├── 01_southbound/        what Prism reads and serves: devices, lines and tags
+│   │   ├── 01_modbus/        Modbus TCP / RTU / ASCII; line.toml sets master/slave role
+│   │   ├── 02_s7comm/        S7 PLCs; line.toml serves Prism as an S7 device
 │   │   ├── 03_opc_client/    external OPC UA servers Prism reads
 │   │   ├── 04_virtual_tags/  calculated and scratch-pad tags
 │   │   ├── 05_alarms/        alarm rules
@@ -142,7 +143,7 @@ stand-01/
 │   │   ├── 01_mqtt/          broker, channels and payload templates
 │   │   ├── 02_opc_server/    Prism as an OPC UA server
 │   │   ├── 03_opc_da_bridge/ classic OPC DA bridge (Windows)
-│   │   └── 04_opc_client/    generator workspace for OPC UA client endpoints
+│   │   └── 04_opc_client/    OPC UA client endpoints
 │   └── 03_wasm/              optional extension modules
 │       ├── 01_source/        modules that own devices and their tags
 │       ├── 02_compute/       modules that calculate over existing tags
@@ -154,7 +155,7 @@ stand-01/
 ├── data/                     runtime reports, alarm journal, generated state
 ├── logs/                     log files
 ├── licensing/                license.key and license state
-└── devtools/                 helper programs (simulator, debugger, tools)
+└── devtools/                 helper programs (simulator, debugger, scanner, sniffer)
 ```
 
 The numbered groups read in layers:
@@ -183,44 +184,6 @@ flag = true        # yes/no
 
 Edit it with Notepad, Notepad++ or any other text editor. Keep the file inside
 `config/`: Prism reads every `.toml` file below that folder on start.
-
-### 3.1 The tooling that removes the pain
-
-The release ships `devtools/tooling/prism-devtools` (`.exe` on Windows). It is
-not needed to run Prism, but it removes the most tedious part of a project:
-
-- **Dozens of similar tags copied by hand.** `generate tags --count N` writes a
-  batch with addresses, types, scales and access modes. The `full`, `delta` and
-  `annotated` modes decide how much is spelled out, so a tag can be as short as
-  "address 10, holding, word" or contain every available key as a reference.
-- **MQTT topics, payloads and routing kept in sync.** `generate mqtt` writes
-  `tags.toml` and describes the channels and payload templates.
-- **OPC UA node lists maintained separately.** `generate opc-server` writes
-  `nodes.toml`; `generate opc-client` writes `endpoints.toml`.
-- **One more device, alarm, script or poll.** `scaffold <entity>` adds a single
-  block in the right folder instead of editing a large file by hand.
-- **A broken script found only at runtime.** `validate rhai` checks syntax and
-  function references before start.
-- **A tag list for a colleague or a SCADA engineer.** `inventory export` writes a
-  filtered CSV/TSV/JSON report; `import inventory` rebuilds tag files from a
-  TOML/CSV list.
-- **MQTT rules that point to removed tags.** `trim mqtt` reports them and can
-  remove them.
-- **A new project from nothing.** `init` offers four starting presets: `empty`,
-  `minimal`, `standard` and `full`.
-
-Two details make the tooling safe to use every day:
-
-- generated tag files and the generator templates contain **comments with the
-  available options**, not only the chosen ones, so the file stays editable
-  without knowing the schema;
-- generation is guarded: an existing hand-edited file is not overwritten by
-  accident (`--check`, `--dry-run`, `--existing skip`).
-
-Run `prism-devtools --help` for the command list; every command has its own
-`--help`. The configurator is described in
-[`03_tooling/06_DEVTOOLS.md`](../03_tooling/06_DEVTOOLS.md); the other bench
-tools are in [`03_tooling/01_BENCH_TOOLS.md`](../03_tooling/01_BENCH_TOOLS.md).
 
 ---
 
@@ -260,8 +223,11 @@ prism --verbose       # same, with detailed log messages for troubleshooting
 ```
 
 On Windows, `prism --hide-console` (or `--no-console`) hides the console window;
-this is useful when the program is started automatically. Stop the program with
-`Ctrl+C` in the console, or by stopping the service (section 6).
+this is useful when the program is started automatically. A binary started by
+double-click also hides its own console automatically when `[logging] stdout =
+false`, so it keeps running in the background with logs only in the file/ring.
+Stop the program with `Ctrl+C` in the console, or by stopping the service
+(section 6).
 
 While Prism runs it watches its configuration. Scripts and most device settings
 are reloaded automatically; changes that add or remove tags need a **full
@@ -351,7 +317,9 @@ Windows a service named `PrismCoreService`.
 | Command | What it does |
 |---|---|
 | `prism` | start the runtime |
-| `prism --check-config` | validate the configuration and exit |
+| `prism --check-config` | validate the configuration, plugin manifests and exit |
+| `prism --allow-downgrade` | explicit rollback below the version recorded in `data/release.state.json` |
+| `prism --verify-audit <file>` | verify the SHA-256 chain of `data/security_audit.log` |
 | `prism --verbose` | start with detailed logging |
 | `prism --hide-console` / `--no-console` | hide the Windows console window |
 | `prism init` | write the starting files and folders, do not start |

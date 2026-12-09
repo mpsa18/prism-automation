@@ -9,8 +9,11 @@ For the filtration stand project this file identifies the instance as `stand-01`
 schema_version = 2
 
 [system]
-instance_name        = "stand-01"
-hide_console         = false
+instance_name          = "stand-01"
+hide_console           = false
+console_title          = "Prism Gateway"
+console_hide_delay_secs = 0
+require_signed_release = false   # true in production: fail without a valid release manifest
 
 [logging]
 level                = "info"
@@ -48,18 +51,39 @@ audit_max_size_mb    = 4     # rotate the journal at 4 MiB (0 = never)
 audit_max_files      = 4     # rotated copies kept (override_audit.log.1 …)
 ```
 
+## Reload behaviour
+
+Saving `00_app.toml` stages a change like any other config file; nothing is
+applied until `a` (or `system.reload_apply`). The plan reports a full rebuild,
+because the application sections feed the runtime outside the device modules.
+The full rebuild re-reads the file, so the live-safe sections take effect
+without restarting the process:
+
+| Section | On `a` (full reload) |
+|---|---|
+| `[service_tags]` | `enabled`, `update_ms` and `allow` are applied; the `system.*` device is rebuilt with the new command set |
+| `[alarms]` | `history_path`, `max_size_mb` and `max_files` are applied; an empty path disables the CSV journal |
+| `[logging]`, `[debug]` listener/token, `[license]`, `[inventory]`, `[system]` | the startup values stay; the plan warns that these need a restart |
+
+`[debug]` write paths that are resolved per request (`stub_mode`,
+`override_ttl_ms`, the audit paths) are part of the override layer created at
+startup, so treat them as restart-only too.
+
 ---
 
 ## Section Reference
 
 ### `[system]`
 - `instance_name`: String identifier of the gateway instance reported in telemetry and logs.
-- `hide_console`: When `true`, hides the Windows console window in production background mode. Overridden automatically by the License FSM during demo countdown or when awaiting license activation.
+- `hide_console`: When `true`, a double-clicked instance runs as a background process: the console window is hidden at startup, and once the license check succeeds the process detaches from the console (`FreeConsole`), so a Windows Terminal tab closes too. A terminal/shell launch keeps its console so logs stay visible; `--hide-console` forces hiding even then. Stdout logging is independent: `stdout = true` does not keep the window alive. The license wizard and demo countdown always keep or restore a visible console.
+- `console_title`: Console window title and the startup banner (`=== <title> ===`). Default `Prism Gateway`; empty falls back to the default.
+- `console_hide_delay_secs`: Delay before a double-clicked instance detaches its console (applies only when `hide_console` is on and the console belongs to Prism). Set it to the time a companion UI needs to start and show its own window, e.g. `15`. `--hide-console` ignores the delay and hides immediately.
+- `require_signed_release`: When `true`, startup fails unless `release.manifest.json` exists and verifies (signature + every listed file hash). When `false`, a missing manifest is allowed but a present manifest is still verified. A present manifest's version must not be lower than the version recorded in `data/release.state.json`; use `--allow-downgrade` for an explicit rollback (it resets the recorded floor). Trust anchor: the key embedded at build time with `PRISM_RELEASE_PUBLIC_KEY_EMBED` wins; otherwise `PRISM_RELEASE_PUBLIC_KEY`, then `release.pub` next to the manifest.
 
 ### `[logging]`
 - `level`: Default log filter level (`trace`, `debug`, `info`, `warn`, `error`) — the single filter for the whole process.
 - `format`: `text` (human-readable) or `json`. With `json` the file log becomes one JSON object per line (`ts` in UTC RFC 3339, `level`, `target`, `message`; message escaping is handled by the serializer) — the format centralized log collectors expect (Elasticsearch, Graylog, `journald`), so shipping logs off the stand needs no custom parser. The console output stays human-readable either way.
-- `stdout`: Enable terminal stdout logging.
+- `stdout`: Enable terminal stdout logging. Independent of `[system] hide_console`: set `stdout = false` to suppress console output entirely (a private double-clicked console is still auto-hidden), or keep `stdout = true` and let `hide_console` control the window. `--verbose` still forces stdout on.
 - `file_enabled`: Enable persistent rotating file logging. The core always keeps a bounded in-memory ring of recent records (2 000 entries / 1 MiB) served by the debug API `logs` op, so a flash-based industrial PC (eMMC/CF wear) can set this to `false` and `prism-dbg` still shows the live LOG screen. `true` is kept for stands that archive logs.
 - `file_path`: Relative or absolute path to the log file.
 - `rotation`: `daily`, `hourly`, `size`, or `never`. Rotated files are kept as numbered copies next to the live one (`prism.log.1`, `prism.log.2`, …).
@@ -99,8 +123,10 @@ key restores operation.
 Every kind of point counts toward the licensed tag quota: field I/O tags,
 virtual (computed and scratch-pad) tags, WASM module tags, alarm signalling
 tags (`alarm.<id>`, one per declarative rule) and script binding tags. The tag
-quota is the only licensed limit — protocols, alarms and WASM modules are not
-separately gated (see `06_operations/01_LICENSING.md`).
+quota is the only limit of the core license — protocols, alarms and the number
+of WASM modules are not separately gated. A vendor product distributed as a
+WASM plugin (for example `prism-adrc`) can still carry its own signed license
+in `licensing/wasm_licenses/`; see `06_operations/01_LICENSING.md` §3.5.
 
 ### `[alarms]`
 - `history_path`: CSV log of alarm transitions (timestamp, device, tag, active, value, priority, message), resolved from the `config/` directory (the standard instance layout uses `../data/alarms.csv`). An empty value keeps the history in memory only.
@@ -118,7 +144,10 @@ The in-memory history served to clients (alarms API, MQTT state sync) keeps the 
   non-loopback address requires `token` and otherwise refuses to start.
 - `token`: Shared secret checked in every request (`"auth": "..."`). The
   `PRISM_DEBUG_TOKEN` environment variable wins over the file; an empty value
-  means "no token" (loopback only).
+  means "no token" (loopback only). At least 16 bytes: `--check-config`
+  rejects a shorter token and a non-loopback listener without one. The
+  comparison is constant-time; 5 failed attempts within 60 s lock the peer out
+  for 5 minutes, and at most 32 debug sessions run concurrently.
 - Operations: `list` (every registered tag with value and register metadata),
   `get`, `set`, `stats` and the override group `force`/`freeze`/`release`/
   `release_all`. `pause`/`resume`/`shutdown` return `unsupported`: they have
@@ -143,11 +172,40 @@ The in-memory history served to clients (alarms API, MQTT state sync) keeps the 
 - `audit_path`: Append-only JSON Lines journal (relative paths resolve from the
   instance directory, like the log file) recording every override action, tag,
   value, author and timestamp.
+- Security journal: `data/security_audit.log` records authentication denials,
+  lockouts, session-limit rejections, release verification results, OPC UA
+  writes and MQTT command outcomes as JSON Lines with a SHA-256 hash chain
+  (16 MiB, 5 rotated files, fixed). It is separate from `prism.log` and
+  `override_audit.log`.
 - `audit_max_size_mb`: Rotate the audit journal when it reaches this size
   (`0` disables rotation). Rotated copies are kept as `override_audit.log.1`,
   `.2`, … next to the live file.
 - `audit_max_files`: How many rotated audit copies are kept (`0` drops the old
   file on rotation).
+
+### `[mirror]`
+Read-only traffic mirror for `prism-sniff` (`kind = "prism"`). Prism keeps
+ownership of every connection; the mirror only copies bytes after a successful
+read or write. Off by default; a mirror failure never affects polling.
+- `enabled` (default `false`): start the mirror listener. When it is disabled or
+the bind fails, transports use their original streams and Prism continues.
+- `listen` (default `127.0.0.1:7301`): JSON Lines subscription endpoint. A
+  non-loopback listener requires `token` and otherwise refuses to start.
+- `token`: Shared secret sent by the sniffer in the subscription handshake. At
+  least 16 bytes when set; compared in constant time. Loopback listeners may
+  omit it.
+- `capacity` (default `4096`): Bounded broadcast queue in records. A slow
+  subscriber is disconnected from the queue (`dropped` events), never blocks
+  the transport.
+- `max_frame_bytes` (default `65536`): Larger single chunks are not copied.
+- `include` / `exclude`: Optional device-name filters. `include` empty means
+  all devices; `exclude` wins over `include`.
+
+Mirrored transports today: Modbus TCP, RTU and ASCII. S7, OPC UA, MQTT and
+Modbus slave/server lines are not mirrored yet. The mirror listener is started
+once at process start; changing `[mirror]` takes effect after a Prism restart,
+not on a config reload. The wire format and the sniffer-side setup are
+described in `../03_tooling/05_SNIFFER.md` § *Prism traffic mirror*.
 
 ### `[service_tags]`
 The reserved `system.*` namespace (full reference: `../04_logic/03_SERVICE_TAGS.md`).
@@ -172,7 +230,9 @@ stand from an engineer's laptop over the plant network, both sides share one
 secret:
 
 1. Bind the API to a reachable interface and set a token in `app.toml` — any
-   long random string, it is a password, not a certificate:
+   long random string (at least 16 characters; it is a password, not a
+   certificate). Five wrong attempts within a minute lock the peer out for five
+   minutes:
    ```toml
    [debug]
    enabled = true
@@ -205,3 +265,24 @@ internet. The least-privilege alternative is an SSH tunnel: keep `listen` on
 loopback and forward the port (`ssh -L 7200:127.0.0.1:7200 user@stand`), then
 connect to `127.0.0.1:7200`; with the tunnel the loopback rule applies and a
 token is optional.
+
+### `[authority]`
+Reviewed exceptions to the single-writer contract (full rule:
+`../04_logic/01_RHAI.md` "Write paths and authority").
+
+`--check-config` fails when a tag written by an alarm action, a compute/ML
+output or a literal Rhai `write()` is also exported writable through OPC UA
+(`writable = true`) or an explicit MQTT `[[command]]`. If two masters are
+intentional, record the tag and the reason:
+
+```toml
+[[authority.allow]]
+tag    = "io_controller.valve_open"
+reason = "inlet-pressure interlock holds the valve while active; the operator commands after reset"
+```
+
+Allowed overlaps are printed as `NOTE`; an unreviewed overlap is an `Authority
+error` and exits non-zero. An entry that no longer matches a shared writer is a
+`WARN` — remove it. The generic MQTT v4 `command` channel is a transport, not a
+per-tag export: the write ladder arbitrates it at runtime and the static check
+only covers explicit `[[command]]` entries.

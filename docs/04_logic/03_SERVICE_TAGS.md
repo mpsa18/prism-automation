@@ -111,6 +111,7 @@ data; `rss_mb` is Linux-only and is shown as `n/a` on Windows.
 | `alarm_last_active` | bool | last transition raised (`1`) or cleared (`0`) the alarm |
 | `alarm_muted` | int | shelved sources + bypassed rules |
 | `license_state` | text | `normal` \| `free` \| `demo` \| `grace` \| `awaiting` \| `blocked` |
+| `license_edition` | text | `community` \| `commercial` (stable edition; lifecycle detail stays in `license_state`) |
 | `license_tag_used` | int | tags counted against the license |
 | `license_tag_limit` | int | licensed limit (`0` = unlimited) |
 | `license_addon_tags` | int | extra tags from add-on files |
@@ -124,6 +125,10 @@ data; `rss_mb` is Linux-only and is shown as `n/a` on Windows.
 | `compute_blocks` | int | configured compute blocks |
 | `stub_mode_state` | bool | current `[debug] stub_mode` |
 | `last_reload_ts` / `last_reload_ok` | float / bool | last reload attempt |
+| `reload_generation` | int | applied reload generations since start |
+| `reload_scope` | text | scopes of the last reload apply |
+| `reload_duration_ms` | float | duration of the last reload apply |
+| `reload_in_progress` | bool | a reload plan is being validated, staged or applied |
 | `command_result` / `command_ts` / `command_author` | text / float / text | last command outcome |
 | `self_test_result` | text | last self-test text (empty until `system.self_test` runs) |
 | `alarm_probe` | float | carrier of `alarm_test` alarms |

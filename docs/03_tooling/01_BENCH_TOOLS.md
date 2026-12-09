@@ -1,11 +1,10 @@
 # Bench tools: overview
 
-Five helper programs ship in every project folder. They let you run, inspect and
+Four helper programs ship in every project folder. They let you run, inspect and
 test a project **without real equipment**: the simulator imitates field devices,
-the debugger shows and changes values, the scanner discovers devices, the sniffer
-records bus traffic, and the configurator creates and checks configuration
-files. All of them read the same `config/**` as the main program, so there is
-nothing extra to keep in sync.
+the debugger shows and changes values, the scanner discovers devices, and the
+sniffer records bus traffic. All of them read the same `config/**` as the main
+program, so there is nothing extra to keep in sync.
 
 > **In the release pack** the project folder is `prism/`, next to `examples/` and
 > `docs/`. All `devtools/...` paths below are relative to `prism/`.
@@ -13,14 +12,19 @@ nothing extra to keep in sync.
 | Binary | What it does | How it starts | Details |
 |---|---|---|---|
 | `prism-sim` | Simulated field: process image, physics, Modbus/OPC UA servers | **In a terminal: interactive panel.** Without a terminal (service, CI): serves headlessly. `check`, `run`, `tui` are optional. | [`02_SIMULATOR.md`](02_SIMULATOR.md) |
-| `prism-dbg` | Debugger: live tags, writes, force/freeze, Modbus access | **No arguments: interactive panel** (a terminal is required). Headless `control`, `watch`, `tags`, `modbus` for scripts. | [`03_DEBUGGER.md`](03_DEBUGGER.md) |
+| `prism-dbg` | Debugger: live tags, writes, force/freeze, Modbus access | **No arguments: interactive panel** (a terminal is required), with defaults from `dbg.toml` next to the binary and endpoint discovery otherwise. Headless `control`, `watch`, `discover`, `tags`, `modbus` for scripts. | [`03_DEBUGGER.md`](03_DEBUGGER.md) |
 | `prism-scan` | Read-only field discovery and config generation | **A `scan.toml` plan** (found automatically or passed with `--config`). No interactive mode. | [`04_SCANNER.md`](04_SCANNER.md) |
-| `prism-sniff` | Passive bus sniffer and transparent relay | **A `sniff.toml` config**; a line console with Ctrl+R/F2/F3 hotkeys. No full-screen UI. | [`05_SNIFFER.md`](05_SNIFFER.md) |
-| `prism-devtools` | Configurator: validate, generate, scaffold, import, inventory, migrate | **A CLI command**; `init`, `scaffold`, `generate …`, `import inventory`, `inventory …`, `validate rhai`, `migrate layout`. | [`06_DEVTOOLS.md`](06_DEVTOOLS.md) |
+| `prism-sniff` | Passive bus sniffer, transparent relay and Prism mirror subscriber | **A `sniff.toml` config**; a line console with Ctrl+R/F2/F3 hotkeys. No full-screen UI. | [`05_SNIFFER.md`](05_SNIFFER.md) |
 
 Every tool has its own `--help`. Only `prism-sim` and `prism-dbg` are
-full-screen applications; `prism-scan`, `prism-sniff` and `prism-devtools`
-print ordinary lines and can run in a service or CI.
+full-screen applications; `prism-scan` and `prism-sniff` print ordinary lines
+and can run in a service or CI.
+
+All four tools — and the core `prism` binary — keep their console window open
+when started by double-clicking the `.exe` in Explorer. After a one-shot report
+or an early error the window waits for Enter instead of closing, so the message
+stays readable. In a shell, an IDE task or a service the console is shared or
+absent, and no pause is inserted.
 
 ## What ships and where it lives
 
@@ -33,17 +37,14 @@ print ordinary lines and can run in a service or CI.
       prism-sim(.exe)
       sim.toml                        # bench settings: physics, pacing, Control API
     debugger/
-      prism-dbg(.exe)                 # reads simulator/sim.toml by default
+      prism-dbg(.exe)
+      dbg.toml                        # optional: source endpoints, tokens, metrics, period
     scanner/
       prism-scan(.exe)
       scan.toml                       # discovery/generation plan
     sniffer/
       prism-sniff(.exe)
       sniff.toml                      # sources, protocols, recording
-    tooling/
-      prism-devtools(.exe)
-      generators/                     # generator config templates
-        mqtt.toml  opc_client.toml  opc_server.toml  tags.toml
 ```
 
 - The helpers arrive ready to run; there is nothing to build or install. On
@@ -51,14 +52,14 @@ print ordinary lines and can run in a service or CI.
 - Each tool owns its config: `prism init` writes the instance skeleton,
   `prism-sim init` writes `devtools/simulator/sim.toml`, `prism-scan --init`
   writes `scan.toml`, and `prism-sniff --init` writes `sniff.toml`. No command
-  overwrites an existing file without `--force`.
-- `devtools/tooling/generators/` is written by `prism-devtools init` (or
-  `init mqtt|opc-client|opc-server|tags|all` for one tool) and shipped in the
-  release pack, so `generate mqtt`, `generate opc-client`, `generate opc-server`
-  and `generate tags` work without creating a config by hand.
+  overwrites an existing file without `--force`. `dbg.toml` is optional and
+  hand-written (the shipped instances include a commented file); explicit CLI
+  flags override it.
 - **Single source of truth: `config/**`.** The simulator and the debugger read
   the tag universe, register maps, declared types, initial values and device
-  addresses from it. There is no generated copy to refresh.
+  addresses from it. There is no generated copy to refresh. `dbg.toml` only
+  selects the debugger's endpoints and panel defaults; it does not duplicate
+  tags.
 - **The tools find their instance themselves**: from an explicit flag
   (`--config`, `--sim`, `--root`), the current directory or its ancestors, or
   the executable location (`<root>/devtools/<tool>/prism-*`).
@@ -107,7 +108,6 @@ devtools/scanner/prism-scan --dry-run   # validate a scan plan without connectin
 | `prism-dbg` | success | command failed (API or Modbus exception) | usage or transport error |
 | `prism-scan` | success (also: nothing found) | report/generation error | usage or plan/config error |
 | `prism-sniff` | normal exit (also: some sources failed) | every selected source failed | usage or config error |
-| `prism-devtools` | success / `--check` clean | findings, drift, failed check | usage or load error |
 
 ## Which tool for which job
 
@@ -118,7 +118,8 @@ devtools/scanner/prism-scan --dry-run   # validate a scan plan without connectin
 | Find devices, unit ids and register maps before writing config | `prism-scan` |
 | Import a tag map from STEP 7, TIA Portal, a gateway or a CSV/JSON export | `prism-scan` (`[[import]]`, `--export-map`) |
 | Watch or record traffic on a live bus | `prism-sniff` |
-| Create tags, a device, an alarm, northbound config or a whole project | `prism-devtools` |
+| See observed bus values as tags without a running Prism | `prism-sniff` `[control]` + `prism-dbg --sniff` |
+| Create the project skeleton | `prism init` |
 
 ## If something does not work
 
@@ -144,9 +145,7 @@ devtools/scanner/prism-scan --dry-run   # validate a scan plan without connectin
 - [`04_SCANNER.md`](04_SCANNER.md) — scan plans, discovery, register rules, type
   inference, generated config;
 - [`05_SNIFFER.md`](05_SNIFFER.md) — serial taps, TCP proxy/connect, protocol
-  decoding, recording and markers;
-- [`06_DEVTOOLS.md`](06_DEVTOOLS.md) — `validate rhai`, generators, `generate tags`,
-  `init`, `scaffold`, inventory import/export, `trim`, `migrate`.
+  decoding, recording and markers.
 
 Related material:
 

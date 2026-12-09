@@ -5,10 +5,10 @@
 Prism is a single core with tooling and clients around it:
 
 1. **Core Runtime (Rust):** protocol drivers with watchdogs, the lock-free `TagRegistry`, embedded Rhai scripting, virtual tags, the WASM extension surface (`source`/`compute`/`ml` and custom user modules), alarms, MQTT and the OPC UA server/client, and the licensing state machine.
-2. **Bench & maintenance tooling (Rust binaries), shipped with every instance:** `prism-sim` simulates the field without hardware, `prism-dbg` debugs transports and live tags, `prism-scan` discovers field devices, `prism-sniff` observes and records bus traffic, `prism-devtools` scaffolds instances and generates/validates configs. On Windows the binaries carry the `.exe` suffix; on Linux/macOS they do not (`devtools/simulator/prism-sim`, `devtools/debugger/prism-dbg`, `devtools/scanner/prism-scan`, `devtools/sniffer/prism-sniff`, `devtools/tooling/prism-devtools`). See `03_tooling/01_BENCH_TOOLS.md`.
+2. **Bench & maintenance tooling (Rust binaries), shipped with every instance:** `prism-sim` simulates the field without hardware, `prism-dbg` debugs transports and live tags, `prism-scan` discovers field devices, and `prism-sniff` observes and records bus traffic. On Windows the binaries carry the `.exe` suffix; on Linux/macOS they do not (`devtools/simulator/prism-sim`, `devtools/debugger/prism-dbg`, `devtools/scanner/prism-scan`, `devtools/sniffer/prism-sniff`). See `03_tooling/01_BENCH_TOOLS.md`.
 3. **Integration surface (external by design):** the core draws no UI; a project connects through independent paths, alone or combined:
    - **OPC UA** — the server exposes the tag registry as an address space (`config/02_northbound/02_opc_server/`), while `protocol = "opcua"` devices are clients of external servers (`02_communication/03_OPC_UA.md`);
-   - **MQTT** — customizable channel contracts: every channel is a role (`telemetry`, `command`, `ack`, `alarm`, `event`, `control`) plus an arbitrary topic and payload template; the default set is materialized into the instance by `prism-devtools generate mqtt` (§3);
+   - **MQTT** — customizable channel contracts: every channel is a role (`telemetry`, `command`, `ack`, `alarm`, `event`, `control`) plus an arbitrary topic and payload template; the default set is defined in `config/02_northbound/01_mqtt/`;
    - **WASM** — modules for whatever the fixed paths do not cover: SCADA-side logic, reports, ML, protocol adapters (see the WASM note above); declarative Excel reports have their own host (`05_wasm/04_REPORTS.md`);
    Project-specific panels, reports and integrations live in `user/` and are never read by the core.
 
@@ -30,7 +30,7 @@ flowchart TD
     NORTH["MQTT · OPC UA server/client · debug API"]
     CLIENT["SCADA / HMI / tooling"]
 
-    FIELD <-->|poll / write| DRV
+    FIELD <-->|poll / serve / write| DRV
     FIELD <-->|devices & tags| WASM
     DRV -->|publish| REG
     WASM <-->|read / write| REG
@@ -38,6 +38,12 @@ flowchart TD
     REG <-->|publish / commands| NORTH
     NORTH <--> CLIENT
 ```
+
+On a Modbus line with `role = "slave"` the field arrow is inverted: Prism does
+not poll, it answers the peer's requests and publishes mirrored samples into
+the same registry. TCP slave lines are servers and have no passive mirror.
+An S7comm line is always a server: Prism answers ISO-on-TCP Read Var / Write Var
+jobs from the registry and applies writes through the same command path.
 
 **WASM is the universal extension surface, not a driver-only slot.** Anything
 that can be programmed can be attached as a module: a `source` module that
@@ -59,11 +65,11 @@ shipped and versioned separately from the core. See
 `05_wasm/01_PLUGIN_SDK.md`, `05_wasm/02_DEVICE_DRIVERS.md` and
 `05_wasm/03_ML.md`.
 
-The bench utilities (`prism-sim`, `prism-dbg`, `prism-scan`, `prism-sniff`,
-`prism-devtools`) ship ready to run in `<project>/devtools/` — they simulate the
-field, debug the transports, discover devices, observe the bus and validate
-configs without hardware. `prism-sniff` also records traffic to
-`devtools/sniffer/log/` on Ctrl+R; see `03_tooling/01_BENCH_TOOLS.md`.
+The bench utilities (`prism-sim`, `prism-dbg`, `prism-scan`, `prism-sniff`) ship
+ready to run in `<project>/devtools/` — they simulate the field, debug the
+transports, discover devices and observe the bus without hardware. `prism-sniff`
+also records traffic to `devtools/sniffer/log/` on Ctrl+R; see
+`03_tooling/01_BENCH_TOOLS.md`.
 
 The core itself serves a native debug API (`[debug]`,
 default `127.0.0.1:7200`): JSON Lines with the simulator Control API protocol
@@ -110,15 +116,26 @@ A **granular hot reload** restarts only the changed module's pollers: a device
 module edit (`01_southbound/<proto>/<module>/`, `03_wasm/01_source/<module>/`) and
 a changed WASM artifact are applied in place, keeping the registry, MQTT, the
 OPC UA server and every other device untouched
-([`04_logic/01_RHAI.md`](../04_logic/01_RHAI.md) §6). A change that
-reshapes the tag registry — or an explicit `r` + Enter / MQTT `control.reload` —
-performs a **full reload**, which rebuilds the registry with its state carried
-over (`registry::reload`): the last stored value, timestamp and quality of every
-tag are captured before the reload and seeded into the new registry, so scripts
-never read `NaN` in the reload window and arbitration continues from the same
-timestamps. Live sources overwrite the seeds; configured `initial_value`
-presets apply only to tags that never held a value, and a force override is not
-carried over (the override layer releases its forces on reload).
+([`04_logic/01_RHAI.md`](../04_logic/01_RHAI.md) §6). A change that reshapes the tag registry is applied as a **generation swap**:
+the next registry is built and cross-validated off to the side (alarms, OPC
+exports, license inventory), its state is carried over under the registry write
+gate, and the runtime publishes it as one immutable generation (`RuntimeHandle`,
+`arc-swap`). A poller whose device definition did not change keeps its task and
+its transport session: it holds the generation handle and resolves the live
+registry and alarm catalog on every cycle. Only the pollers of added, removed
+or edited devices restart; alarm edits restart none (slots and transitions are
+addressed by rule id). Compute, ML/report and the OPC UA server restart on the
+new generation; MQTT stays connected (its tag metadata and SQL bridge are
+replaced in place); the store resolves the new generation per use and live
+alarm holds are re-applied. `PRISM_STRUCTURAL_SWAP=off` restores the
+full-reload fallback. An explicit `r` + Enter / MQTT `control.reload` still
+performs a **full reload**, which rebuilds everything with its state carried
+over: the last stored value, timestamp and quality of every tag are captured
+before the rebuild and seeded into the new registry (`registry::reload`), so
+scripts never read `NaN` in the reload window, arbitration continues from the
+same timestamps, and configured `initial_value` presets apply only to tags that
+never held a value (a force override is not carried over: the override layer
+releases its forces on reload).
 
 ---
 
@@ -133,6 +150,8 @@ Writes reach a tag through two paths:
   presets) queue a write through `AlarmStore`. A physical target is executed
   by its device poller in queue order and reappears in the registry as a
   poller readback; a virtual target is applied by the store immediately.
+  Tags of a Modbus slave line or an S7comm server line have no poller: their
+  commands are applied host-side immediately, like virtual targets.
 
 Every publish passes one entry point:
 

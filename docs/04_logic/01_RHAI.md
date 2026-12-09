@@ -526,6 +526,17 @@ fn on_init()  { start_app_managed("user/panel/panel.exe"); }
 fn on_close() { stop_app("user/panel/panel.exe"); }
 ```
 
+**Managed child-as-master (`spawn_managed_until_closed`,
+`start_app_managed_until_closed`)** — the runtime owns the child like the
+managed mode and also shuts Prism down when the child exits. Use it for the
+operator UI of a bench where the same process must not outlive the core: a
+normal Prism shutdown stops the UI, while closing the UI stops Prism and the
+rest of the managed companions.
+
+```rhai
+start_app_managed_until_closed("user/frontend/bin/frontend.exe");
+```
+
 | Function | Behaviour |
 |---|---|
 | `spawn_wait(cmd, args, timeout_ms) -> string` | runs; returns trimmed stdout, `""` on spawn failure / non-zero exit / timeout |
@@ -535,6 +546,8 @@ fn on_close() { stop_app("user/panel/panel.exe"); }
 | `start_app_until_closed(path)` | same, without arguments |
 | `spawn_managed(cmd, args)` | runtime-owned: `stop_app` + automatic stop on shutdown/reload |
 | `start_app_managed(path)` | same, without arguments |
+| `spawn_managed_until_closed(cmd, args)` | managed + child-as-master: Prism stops it on shutdown and exits when it closes |
+| `start_app_managed_until_closed(path)` | same, without arguments |
 | `stop_app(cmd)` | stop every managed child started with this command string, any arguments; safe no-op |
 
 Managed mode notes:
@@ -596,6 +609,7 @@ Control API.
 | `read(tag_id)` | `f64` | last value; `NaN` if unknown/uninitialised |
 | `read_bool(tag_id)` | `bool` | `true` when the value is finite and non-zero |
 | `read_quality(tag_id)` | `string` | `"good"`, `"bad"`, `"uncertain"`, `"uninitialized"`, `"unknown"` |
+| `tag_is_good(tag_id)` | `bool` | `true` only for `Good`; missing, `Uninitialized`, `Uncertain` and `Bad` are all `false`. Use it for fail-closed permission checks (see below). |
 | `device_online(device)` | `bool` | `true` while the core reports the device as online (the same state as `[Status] Devices: …`); offline/error/paused → `false` |
 | `read_string(tag_id)` | `string` | last raw string value (AlarmStore) |
 | `write(tag_id, value)` | — | virtual tags are published immediately; physical tags go to the device poller queue |
@@ -681,6 +695,48 @@ Practical rules for auxiliary logic:
 - a write to a physical **input** tag does not stick: the next poll publishes
   the real value, which is the point.
 
+#### Single-writer contract (R0)
+
+A tag has exactly one master. `--check-config` fails when a tag written by an
+automation source is also exported writable to an external master:
+
+- automation writers: `[[alarm.write]]` targets, compute/ML output tags and
+  literal `write("device.tag", …)` / `write_batch*` map keys in `*.rhai`;
+- external writable exports: OPC UA nodes with `writable = true` and explicit
+  MQTT `[[command]]` entries (or the deprecated `commands = true`).
+
+The generic MQTT `command` channel (v4 `{namespace, name, value}`) makes every
+`rw` tag commandable; it is a transport, and the write ladder decides the race
+at runtime. The static check covers the explicit exports above.
+
+If two masters are intentional, record a reviewed exception in
+`config/00_core/00_app.toml` — the reason is part of the contract:
+
+```toml
+[[authority.allow]]
+tag    = "io_controller.valve_open"
+reason = "inlet-pressure interlock holds the valve while active; the operator commands after reset"
+```
+
+`--check-config` prints every allowed overlap as `NOTE` and fails on any
+unreviewed one. A stale entry (no overlap) is reported as `WARN`.
+
+#### Fail-closed permission checks
+
+`alarm.<id>` is `Uninitialized` until the rule evaluates for the first time.
+`read_bool` returns `false` then, which looks exactly like "alarm clear". Logic
+where the absence of an alarm enables an action must therefore gate on
+`tag_is_good`:
+
+```rhai
+let healthy = tag_is_good("alarm.estop_mismatch")
+    && !read_bool("alarm.estop_mismatch");
+```
+
+`tag_is_good` also rejects `Bad` quality, so a lost source link cannot silently
+become a permission. The working E-stop / re-arm / dead-man reference is
+`examples/r0-safety/`.
+
 ### Math and utilities
 
 | Function | Returns | Notes |
@@ -759,6 +815,11 @@ replay) is in `05_wasm/03_ML.md`.
 `log_info(msg)`, `log_warn(msg)`, `log_error(msg)` — prefixed with `[rhai]` in
 the Prism log.
 
+`write()` / `write_string()` are logged at **DEBUG**, not INFO: cyclic polls can
+write dozens of values per second, and those lines would drown the log. Log
+meaningful state changes explicitly with `log_info()`; `write_batch()` is
+silent.
+
 ---
 
 ## 5. Limits, error policy, diagnostics
@@ -813,12 +874,31 @@ Applying uses the narrowest scope that can absorb the change:
 | `scripts/*.rhai`, `scripts/bindings.toml` | the script engine and its `[[poll]]` scheduler; device pollers keep running |
 | one device module (`01_southbound/<proto>/<module>/…`, `03_wasm/01_source/<module>/…`) | the pollers of that module only |
 | a WASM artifact | the device pollers that reference it (compute and ML artifacts are staged by their own runners, doc `16` §7) |
-| the tag list of a device, a new device, a removed device | the plan reports `full rebuild required`; `a` applies it as a full reload |
-| core / MQTT / OPC / alarm / virtual-tag config | the plan reports `full rebuild required`; `a` applies it as a full reload |
+| `04_virtual_tags/**.toml` (expressions, metadata, defaults) | the virtual-tag evaluator applies the config in place; a tag-layout change becomes a generation swap |
+| `03_wasm/02_compute/**.toml` | the compute runner restarts |
+| `03_wasm/03_ml/**.toml` | the ML runner restarts; script `ml_*` calls use the new workers |
+| `03_wasm/04_report/**.toml` | the report runner restarts |
+| `02_northbound/01_mqtt/**.toml` | only the MQTT client reconnects; every other subsystem keeps running |
+| `02_northbound/02_opc_server/**.toml` | only the OPC UA server task restarts |
+| `01_southbound/05_alarms/**.toml` | a generation swap rebuilds the catalog; live alarms follow their rule id, removed rules/tags are cleared; tracker windows survive (C-07). Pollers keep running: slots and transitions are addressed by rule id, and a transition evaluated against the retired catalog is dropped. The hold table follows the edited write blocks: a removed `[[alarm.write]]` or `hold = false` releases that target on apply, while a new block (or an edited `on`) is applied to an active rule immediately. The virtual evaluator resolves the current generation's catalog on every tick, so new rules on virtual sources need no evaluator restart |
+| the tag list of a device, a new device, a removed device, a reshaped virtual-tag tree | the plan reports `generation swap`; `a` builds and validates the next registry, then publishes it. Only the pollers of added, removed or edited devices restart; unchanged devices keep their sessions and read the new generation on the next cycle. Compute/ML/report and OPC restart on it while MQTT stays connected |
+| `01_southbound/01_modbus/<line>/line.toml` (and the rest of that line directory) | the plan reports `full rebuild required`: the Modbus line listener holds its serial port/socket and the register map for the whole generation, so `a` restarts it on the rebuilt runtime |
+| core config (`00_app.toml`), legacy `[[virtual_tag]]` in `bindings.toml` | the plan reports `full rebuild required`; `a` applies it as a full reload. A full reload re-reads `[service_tags]` and `[alarms]` (including `history_path`); `[logging]`, `[debug]`, `[license]` and `[system]` keep the startup values and need a process restart |
+
+A generation swap replaces the MQTT tag metadata and the SQL bridge in place:
+descriptions/units and the DB name mapping follow the new tag set without a
+broker reconnect.
 
 The plan is identical in the console and in `prism-dbg` (the `RELOAD` screen):
 both list the affected files and the steps that would run. `r` rebuilds
 everything even when the plan is granular.
+
+`00_app.toml` is loaded once per generation, not once per process: applying a
+change to it rebuilds the runtime and re-reads the live-safe sections
+(`[service_tags]`, `[alarms]`). The debug listener address/token, logging sink,
+license paths and the console/instance identity are bound at startup; the plan
+warns that they need a restart. Changing `[service_tags] enabled` or `allow`
+therefore takes effect on `a`, without restarting Prism by hand.
 
 A device restart keeps the live view intact:
 
@@ -864,24 +944,15 @@ The same operations are available as service tags for SCADA and scripts:
 
 ## 7. Pre-flight validation
 
-```bash
-prism-devtools validate rhai --root .
-```
-
-`prism-devtools` is the maintenance CLI shipped with every instance
-(`devtools/tooling/prism-devtools`) and described in
-[`03_tooling/06_DEVTOOLS.md`](../03_tooling/06_DEVTOOLS.md). It compiles every script with the same Rhai engine as the core
-and verifies config references (`script_func`, `[[poll]]`, `[[script]]`);
-diagnostics are rendered with source snippets and exact
-positions. It complements the runtime compile log but does not replace it:
-functions are resolved at call time, so a typo in `bindings.toml` shows up as a
-boot warning (“function not found”) or a poll log line.
+Scripts are compiled by the embedded Rhai engine at startup and on reload. A
+syntax error or an unresolved `script_func` is reported in the log with the file
+and position; functions are resolved at call time, so a typo in `bindings.toml`
+shows up as a boot warning (“function not found”) or a poll log line.
 
 Recommended flow:
 
-1. `prism-devtools validate rhai --root .`
-2. `prism.exe --check-config`
-3. Start Prism and watch the first `[scripts]` lines.
+1. `prism.exe --check-config` — validates the configuration and its references.
+2. Start Prism and watch the first `[scripts]` lines.
 
 ---
 

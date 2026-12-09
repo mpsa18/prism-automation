@@ -1,7 +1,7 @@
 # Licensing Lifecycle & Project Distribution
 
 ## Overview
-Prism incorporates an asymmetric cryptographic licensing system to verify active tag allowances, machine fingerprints and licensed feature grants.
+Prism incorporates an asymmetric cryptographic licensing system to verify active tag allowances, machine fingerprints, licensed feature grants and separately sold WASM products.
 
 ---
 
@@ -42,6 +42,8 @@ stateDiagram-v2
     Grace --> AwaitingLicense: grace window exhausted
     AwaitingLicense --> Normal: Valid license.key placed in directory (hot-reload)
 ```
+
+`system.license_edition` exposes the product view as two stable values — `community` or `commercial` — while `system.license_state` keeps the lifecycle detail above (`normal`/`free`/`demo`/`grace`/`awaiting`/`blocked`).
 
 ### Community Edition (<= 128 Tags)
 If no `license.key` is present and active tags do not exceed 128, the gateway boots in `FreeTierOk` mode with the full feature set — every module works, WASM plugins included; the only licensed quantity is the tag quota.
@@ -137,9 +139,15 @@ Select the required operational tag quota for your physical and virtual points:
    hostname = "STAND-PC-01"
    os = "windows"
    requested_at = 1700000000
+
+   # Filled automatically from paid plugin artifacts:
+   [[wasm]]
+   product = "prism-adrc"
+   requested_blocks = 2
    ```
    The request is the single source of truth; the vendor fills in the `[grant]`
-   section (tag quota and features) before issuing the key.
+   section (tag quota and features) and one `[wasm.grant]` per product
+   (`max_blocks` or `unlimited = true`) before issuing the key.
 2. **Immediate Activation:** If you already have a signed key, you can paste its path or JSON directly into the wizard. The wizard verifies the Ed25519 signature in-memory, writes `license.key`, and immediately boots Prism.
 3. If awaiting delivery from the software vendor, send `license_request.toml` to your vendor and place the resulting `license.key` next to `prism.exe` once received.
 
@@ -165,6 +173,43 @@ Until the activation server exists, all licensing goes through the
   request, so a copy on a machine with a different HWID does not run;
 - self-service activation on first run and serial batches are intentionally
   **not available** until the activation server arrives.
+
+### 3.5. Separately licensed WASM products
+
+WASM modules are **not counted and not gated by the core license**: a project
+can load any number of compute/device/report/ML plugins. A vendor product such
+as `prism-adrc` is sold and protected separately:
+
+- license file: `<instance>/licensing/wasm_licenses/<product>.license.key`;
+- signed by the plugin signing key and verified with the vendor plugin public
+  key embedded in the core;
+- bound to HWID / PLC serial / instance exactly like the core license; it
+  grants no tags and has no term;
+- **`prism-adrc` free tier:** one compute block runs forever without any plugin
+  license. More blocks require a paid license;
+- a plugin license has **no expiry**: it is either valid or absent. A paid
+  license carries `max_blocks` (`None`/omitted = unlimited). The host starts at
+  most `min(license max_blocks, plugin max_blocks)` blocks; extra blocks are
+  skipped with a warning, and `prism --check-config` reports the mismatch
+  before startup;
+- a missing/expired/foreign license falls back to the free tier when the product
+  has one; products without a free tier fail closed. A foreign instance never
+  matches the free tier either.
+
+The normal path is the customer's `license_request.toml`:
+
+```sh
+# customer
+prism license request
+```
+
+When a paid product is configured above its block entitlement, Prism generates
+or refreshes the same file automatically at startup (for example, two
+`prism-adrc` blocks on the one-block free tier), shows a **Plugin License
+Required** window, and starts the rest of the project; blocks above the limit
+are skipped. The allowance is per **product**, shared by every `[[plugin]]`
+entry that loads the same artifact. The customer only has to send the generated
+file to the vendor.
 
 ---
 
@@ -228,8 +273,7 @@ prism-<os>/
     │   ├── simulator/prism-sim(.exe)    # simulated field
     │   ├── debugger/prism-dbg(.exe)     # live tags, diagnostics, log screens
     │   ├── scanner/prism-scan(.exe)     # read-only device discovery
-    │   ├── sniffer/prism-sniff(.exe)    # bus sniffer / relay
-    │   └── tooling/prism-devtools(.exe) # generators, validators, tag reports
+    │   └── sniffer/prism-sniff(.exe)    # bus sniffer / relay
     ├── udev/                         # Linux only: persistent RS-485 port names
     └── data/ logs/ licensing/ …      # runtime folders
 ```

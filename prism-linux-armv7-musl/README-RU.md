@@ -1,8 +1,7 @@
-# Prism 0.1.1 — как начать
+# Prism 0.2.0 — как начать
 
 Это готовый комплект. Устанавливать ничего не нужно: все программы уже
-собраны и лежат рядом. Внутри три точки входа — от самой простой к самой
-сложной.
+собраны и лежат рядом. Внутри две точки входа — от простой к сложной.
 
 ## Что где лежит
 
@@ -18,11 +17,19 @@ prism-linux-armv7-musl/
     ├── prism — главная программа
     ├── config/ — настройки: устройства, теги, MQTT, OPC UA
     ├── scripts/ — скрипты Rhai
-    └── devtools/ — сканер, сниффер, конфигуратор, симулятор, дебаггер
+    └── devtools/ — сканер, сниффер, симулятор, дебаггер
 ```
+
+Документация поставляется отдельно, одним общим архивом
+`prism-0.2.0-docs.zip`: скачайте его со страницы релиза и распакуйте
+в корень этого комплекта — появится папка `docs/`. В публичном репозитории
+релиза та же папка лежит в его корне.
 
 `prism/` — это инстанс. Его можно переименовать или скопировать целиком;
 все пути в конфигурации считаются от этой папки.
+
+Если комплект подписан, в `prism/` лежат `release.manifest.json` и
+`release.pub`: при старте `prism` проверяет подпись и хэши файлов.
 
 Целостность архива проверяется по `SHA256SUMS`: на Linux/macOS —
 `sha256sum -c SHA256SUMS` (на macOS `shasum -a 256 -c SHA256SUMS`), в Git Bash
@@ -60,40 +67,24 @@ cd prism
 ./devtools/sniffer/prism-sniff            # запустить сниффер
 ```
 
-Подробно: `../docs/03_tooling/01_BENCH_TOOLS.md`, `../docs/03_tooling/04_SCANNER.md` и
-`../docs/03_tooling/05_SNIFFER.md`. Конфигуратор: `../docs/03_tooling/06_DEVTOOLS.md`.
+Подробно: `docs/03_tooling/01_BENCH_TOOLS.md`, `docs/03_tooling/04_SCANNER.md` и
+`docs/03_tooling/05_SNIFFER.md`.
 
-## 2. Конфигуратор оборудования — `prism-devtools`
+## 2. Платформа — `prism`
 
-`prism-devtools` (лежит в `prism/devtools/tooling/`) — конфигуратор
-оборудования. Он убирает ручную копипасту:
+### Новый проект
 
-- `init` — создать проект целиком (`empty`, `minimal`, `standard`, `full`);
-- `scaffold` — добавить одно устройство, тег, виртуальный тег, аларм,
-  историю, скрипт или poll;
-- `generate tags` — сгенерировать пачку тегов по шаблону: адреса, типы,
-  масштабы, режимы `full`/`delta`/`annotated`, черновик `--draft`;
-- `generate mqtt` — собрать `tags.toml`, каналы и шаблоны payload'ов;
-- `generate opc-server` / `generate opc-client` — узлы OPC UA и endpoints;
-- `import inventory` и `inventory export` — обмен перечнем тегов в TOML/CSV:
-  из сканера, из чужого проекта, в отчёт для разработчиков;
-- `validate rhai` — проверить скрипты до запуска;
-- `trim mqtt` — убрать правила для тегов, которых больше нет.
-
-Главное: сгенерированные TOML-файлы содержат комментарии со всеми доступными
-опциями, а не только с теми, что вы выбрали. Поэтому их можно править руками,
-не держа в голове синтаксис.
+`prism/` — это готовый инстанс: его можно переименовать или скопировать
+целиком. Чтобы создать ещё один проект с нуля, положите `prism` в пустую
+папку и выполните:
 
 ```text
-cd prism
-./devtools/tooling/prism-devtools --help
-./devtools/tooling/prism-devtools scaffold --help
-./devtools/tooling/prism-devtools generate tags --help
+./prism init
 ```
 
-Подробно: `../docs/03_tooling/06_DEVTOOLS.md`.
-
-## 3. Платформа — `prism`
+`prism init` создаёт скелет инстанса и минимальный конфиг и никогда не
+перезаписывает существующие файлы. Устройства, теги и northbound-конфиги
+редактируются вручную в `config/`.
 
 ### Сначала задайте имя инстанса
 
@@ -178,20 +169,19 @@ cd examples/tour
 Это Prism Community edition: до **128 активных тегов** на инстанс без
 лицензионного файла. Выше лимита включается 60-минутный демо-режим;
 коммерческие ключи пока не продаются. Подробности:
-`../docs/06_operations/01_LICENSING.md`.
+`docs/06_operations/01_LICENSING.md`.
 
 ## Документация
 
-Документация общая для всех платформ: она лежит в `../docs/` в корне релиза
-или в отдельном `prism-<version>-docs.zip`.
+Документация не входит в комплект. Скачайте `prism-0.2.0-docs.zip`
+со страницы релиза и распакуйте в корень комплекта — главы появятся в `docs/`.
 
-Начните с `../docs/01_getting_started/01_OVERVIEW.md`. Дальше — по задачам:
+Начните с `docs/01_getting_started/01_OVERVIEW.md`. Дальше — по задачам:
 
-- `../docs/02_communication/01_DEVICES.md` — протоколы и теги;
-- `../docs/04_logic/02_ALARMS.md` — алармы;
-- `../docs/04_logic/01_RHAI.md` — скрипты и виртуальные теги;
-- `../docs/02_communication/02_MQTT.md` и `../docs/02_communication/03_OPC_UA.md` — northbound;
-- `../docs/03_tooling/01_BENCH_TOOLS.md` — весь тулинг и отладка без железа;
-- `../docs/03_tooling/06_DEVTOOLS.md` — конфигуратор: генераторы, scaffold, импорт.
+- `docs/02_communication/01_DEVICES.md` — протоколы и теги;
+- `docs/04_logic/02_ALARMS.md` — алармы;
+- `docs/04_logic/01_RHAI.md` — скрипты и виртуальные теги;
+- `docs/02_communication/02_MQTT.md` и `docs/02_communication/03_OPC_UA.md` — northbound;
+- `docs/03_tooling/01_BENCH_TOOLS.md` — весь тулинг и отладка без железа.
 
-Главы в `../docs/` на английском языке.
+Главы в `docs/` на английском языке.

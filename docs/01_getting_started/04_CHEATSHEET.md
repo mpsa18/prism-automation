@@ -13,10 +13,14 @@ same commands work without the suffix (`./prism`, `devtools/simulator/prism-sim`
 ### Runtime
 
 ```bash
+prism init                    # create the instance skeleton and minimal config
 prism --check-config          # validate the configuration, do not start
 prism                         # start
+prism --allow-downgrade       # explicit rollback below the recorded version
+prism --verify-audit <file>   # check the SHA-256 chain of security_audit.log
 prism --verbose               # start with detailed logs
 prism --hide-console          # Windows: start without a console window
+                              # (double-click does this when [logging] stdout = false)
 ```
 
 ### License
@@ -71,45 +75,14 @@ devtools/scanner/prism-scan --config devtools/scanner/scan.toml --dry-run
 # Sniffer: passive bus capture; Ctrl+R/F2 records, F3 marker, Ctrl+C exits
 devtools/sniffer/prism-sniff --config devtools/sniffer/sniff.toml
 devtools/sniffer/prism-sniff --config devtools/sniffer/sniff.toml --record-jsonl
+
+# Prism already holds the port: enable [mirror] in config/00_core/00_app.toml,
+# add a kind = "prism" source to sniff.toml, then run prism-sniff normally.
+# No second adapter and no inline relay; Prism polling is unaffected.
+
+# Observed sniffer tags in the debugger without a running Prism
+devtools/debugger/prism-dbg --sniff devtools/sniffer/sniff.toml
 ```
-
-### Tooling (`prism-devtools`)
-
-`devtools/tooling/prism-devtools` creates and checks configuration files.
-
-```bash
-# Check scripts and their references
-prism-devtools validate rhai --root .
-
-# Generate northbound configuration from the tags
-prism-devtools generate opc-server --root .
-prism-devtools generate opc-client --root .
-prism-devtools generate mqtt --root .
-prism-devtools generate mqtt --root . --apply-hand   # adopt hand-managed files (.bak kept)
-prism-devtools generate opc-server --root . --check  # report drift, write nothing
-
-# Generate a batch of tags (annotated by default; existing tags are never duplicated)
-prism-devtools generate tags --root . --device io_controller \
-    --name 'pump_{i:02}_run' --count 4 --address 600 --stride 2 \
-    --register coil --type bool --access rw
-
-# Scaffold one entity
-prism-devtools scaffold device io_controller --root .
-prism-devtools scaffold alarm high_level --tag io_controller.pressure_in --max 4000 --root .
-prism-devtools scaffold script interlocks --root .
-
-# Import tags from an inventory ledger (only missing tags by default)
-prism-devtools import inventory --root . --only-new
-
-# Remove MQTT rules that reference tags absent from the devices
-prism-devtools trim mqtt --root .            # report, exit 1 on findings
-prism-devtools trim mqtt --root . --apply    # rewrite, .bak copies kept
-```
-
-`--dry-run` prints what would change, `--check` writes nothing and fails when
-generated files are stale, `--force` overwrites generated files with manual
-edits, `--stdout` prints a single entity instead of writing it, `--draft`
-writes the file with a `#` prefix so the runtime ignores it until renamed.
 
 ---
 
@@ -138,7 +111,62 @@ access    = "ro"
 unit      = "Pa"
 ```
 
-### Siemens S7 tag
+### Modbus line / Prism as a device
+
+`config/01_southbound/01_modbus/oil_bus/line.toml` — role and transport live on
+the line; devices/tags stay in `devices.toml` (or inline `[[device]]`). The
+line file may have any name: a `*.toml` with a `[line]` section makes the
+directory a line; exactly one such file per directory.
+
+```toml
+[line]
+name        = "oil_bus"
+role        = "slave"        # master | slave
+transport   = "rtu"          # rtu | ascii | tcp
+serial_port = "COM5"
+baud_rate   = 9600
+unit_id     = 247           # Prism's own address
+```
+
+`role = "slave"` serves Prism's map and mirrors RTU/ASCII traffic; TCP is a
+server without a mirror. An RTU `role = "master"` line may carry several
+devices on one port (shared bus, `unit_id` per request); ASCII master carries
+one. A master has no address; `[line].unit_id` is Prism's own address and is
+only used by `role = "slave"`. The old `00_slave` directory is not special any
+more — it is rejected unless it contains a line file.
+
+### S7comm line / Prism as an S7 device
+
+`config/01_southbound/02_s7comm/prism_cpu/line.toml` — Prism answers S7
+clients on ISO-on-TCP; devices/tags stay in `devices.toml`.
+
+```toml
+[line]
+name     = "prism_cpu"
+role     = "server"          # server | slave; master is rejected
+listen   = "0.0.0.0:102"
+pdu_size = 480               # 240..=960
+
+[[device]]
+name = "prism_cpu"
+
+[[device.tag]]
+name      = "temperature"
+data_type = "real"
+access    = "rw"
+
+[device.tag.s7]
+area   = "db"
+db     = 1
+offset = 4
+```
+
+Read Var/Write Var use the same DB/M/I/Q addressing as a client device.
+Writes must cover whole tags; read ranges may contain gaps (zero-filled).
+SZL/clock/block transfer and symbolic/optimized S7 access are not
+implemented.
+
+### S7 tag
 
 `config/01_southbound/02_s7comm/plc_s7/plc.toml` (inside a file that already
 declares its `[[device]]` header)
@@ -275,6 +303,8 @@ spawn_detach("/path/to/helper", ["--watch"]);
 spawn_managed("/path/to/helper", ["--serve"]);  // runtime-owned companion;
                                                 // stop_app("/path/to/helper") stops it,
                                                 // shutdown/reload stops managed helpers too
+spawn_managed_until_closed("/path/to/ui", []); // managed + child-as-master:
+                                                // closing the UI stops Prism
 
 // ── Logging ─────────────────────────────────────────────────────────────────
 log_info("Process cycle started");
@@ -403,9 +433,12 @@ scale = 1.0                     # value / scale goes into the tag
 # [[block.command_tag]]         # command to the block via a tag: name = "reset", tag = "..."
 ```
 
-`prism --check-config` validates the module configuration; load errors and host
-errors appear in `logs/prism.log`. WASM modules are not licensed separately:
-the only license limit is the number of tags ([`06_operations/01_LICENSING.md`](../06_operations/01_LICENSING.md)).
+`prism --check-config` validates the module configuration and, for every
+enabled compute/device/report/ML module, its artifact manifest, SHA-256 and
+trusted signer; load errors and host errors appear in `logs/prism.log`. The
+number of WASM modules is not limited and the core license does not gate them;
+a vendor product such as `prism-adrc` can require its own signed license in
+`licensing/wasm_licenses/` ([`06_operations/01_LICENSING.md`](../06_operations/01_LICENSING.md) §3.5).
 
 Hot reload of a `.wasm` file is **strictly confirmed**: the new version is
 staged and waits for `y`/`n` in the console or the MQTT `plugin_confirm`
@@ -426,12 +459,28 @@ absorb it:
 | `scripts/*.rhai`, `scripts/bindings.toml` | script engine and `[[poll]]` scheduler rebuilt; device pollers untouched |
 | one device module (`config/01_southbound/<protocol>/<module>/`, `config/03_wasm/01_source/<module>/`) | that module's pollers restart; values, quality, status and live alarms are kept |
 | a device WASM file (inside or outside `config/`) | only the devices that reference it restart |
-| tag list changed, a device added or removed | **not automatic** — press `r` + Enter (the tag registry cannot change shape in place) |
-| `00_core`, `02_northbound`, alarms, virtual tags, compute/ML TOML | **not automatic** — press `r` + Enter |
+| `config/01_southbound/04_virtual_tags/**.toml` (expressions, metadata, defaults) | the virtual-tag evaluator applies the config in place; a tag-layout change becomes a generation swap |
+| `config/03_wasm/02_compute/**.toml` | the compute runner restarts; `[[block]]`/`[[plugin]]` changes take effect |
+| `config/03_wasm/03_ml/**.toml` | the ML runner restarts; workers are re-created, `ml_*` script calls follow the new runner |
+| `config/03_wasm/04_report/**.toml` | the report runner restarts; report/plugin declarations take effect |
+| `config/02_northbound/01_mqtt/**.toml` | only the MQTT client reconnects; pollers, compute, scripts and alarms keep running |
+| `config/02_northbound/02_opc_server/**.toml` (`server.toml`, `nodes.toml`, `nodes.d/`) | only the OPC UA server task restarts |
+| `config/01_southbound/05_alarms/**.toml` | **generation swap**: the catalog is rebuilt, live alarms follow their rule id, removed rules/tags are cleared, mutes of removed rules drop. Pollers keep running: slots and transitions are addressed by rule id |
+| `config/01_southbound/01_modbus/<line>/line.toml` and its line directory | **generation swap + line listener restart**: the register map is rebuilt on the new generation, only the line listeners stop and reopen their port/socket; pollers, scripts and MQTT keep running |
+| `config/01_southbound/02_s7comm/<line>/line.toml` and its line directory | **full reload**: the S7 server socket and memory map are rebuilt |
+| the tag list of a device changed, a device added or removed, a reshaped virtual-tag tree | **generation swap**: a new registry is built and validated, then published atomically; only the pollers of added, removed or edited devices restart, unchanged devices keep polling, compute/ML/report and OPC restart on the new generation, MQTT stays connected, values/quality/holds/live alarms are kept |
+
+A generation swap replaces the MQTT tag metadata and the SQL bridge in place:
+descriptions/units and the DB name mapping follow the new tag set without a
+broker reconnect.
+| `00_core`, legacy `[[virtual_tag]]` in `bindings.toml` | **not automatic** — press `r` + Enter |
 
 A module that does not parse is rejected and the running system keeps working.
-An edit that reshapes the tag registry is rejected too, with a hint to press
-`r`. A **full reload** (`r` + Enter, or MQTT `control.reload`) rebuilds
+A layout change is applied as a generation swap; the next registry is
+cross-validated (alarm rules, OPC exports, license quota) before anything is
+touched, so a rejected edit leaves the running generation intact.
+`PRISM_STRUCTURAL_SWAP=off` restores the full-reload fallback for structural
+edits. A **full reload** (`r` + Enter, or MQTT `control.reload`) rebuilds
 everything and carries the tag state over. Guide:
 [`04_logic/01_RHAI.md`](../04_logic/01_RHAI.md) §6.
 
@@ -466,10 +515,11 @@ its tags are virtual and **not counted by the license**. Commands are pulses
 
 Statuses (read-only): `devices_online/total/paused`, `alarm_count/unacked/
 highest/last/last_ts/last_active/muted`, `license_state/tag_used/tag_limit/
-addon_tags/days_left`, `instance`, `version`, `uptime_s`, `rss_mb` (Linux;
+addon_tags/days_left`, `license_edition`, `instance`, `version`, `uptime_s`, `rss_mb` (Linux;
 `n/a` on Windows), `mqtt_connected/queue/dropped`, `scripts_loaded`,
-`compute_blocks`, `stub_mode_state`, `last_reload_ts/ok`, `command_result/ts/
-author`, `self_test_result`.
+`compute_blocks`, `stub_mode_state`, `last_reload_ts/ok`,
+`reload_generation`, `reload_scope`, `reload_duration_ms`, `reload_in_progress`,
+`command_result/ts/author`, `self_test_result`.
 
 In `prism-dbg` the `ROLE` column labels them `command` / `status` (statuses
 first); `/role:command` filters the pulses. An unset command outcome shows `-`.

@@ -80,11 +80,11 @@ the gate holds (see section 2).
 
 ### `[alarm.limit]` — static bounds
 
-| Field | Type | Required | Semantics |
-|---|---|---|---|
-| `min` | number | ○, at least one of `min`/`max` | trips when `v < min` |
-| `max` | number | ○, at least one of `min`/`max` | trips when `v > max` |
-| `hysteresis` | number ≥ 0 | ○, 0.0 | reset deadband: how far the value must come back before the alarm clears |
+| Field        | Type       | Required                       | Semantics                                                                |
+| ------------ | ---------- | ------------------------------ | ------------------------------------------------------------------------ |
+| `min`        | number     | ○, at least one of `min`/`max` | trips when `v < min`                                                     |
+| `max`        | number     | ○, at least one of `min`/`max` | trips when `v > max`                                                     |
+| `hysteresis` | number ≥ 0 | ○, 0.0                         | reset deadband: how far the value must come back before the alarm clears |
 
 ```toml
 [alarm.limit]
@@ -196,10 +196,19 @@ tag = "io_controller.pump_run"                      # tag form: non-zero = enabl
 
 `alarm.<id>` lives in the tag registry for user logic:
 
-- Rhai: `read("alarm.oil_temp_high")`, `read_bool(...)`, `read_quality(...)`;
+- Rhai: `read("alarm.oil_temp_high")`, `read_bool(...)`, `read_quality(...)`,
+  `tag_is_good(...)`;
 - WASM modules: regular tag bindings;
 - before the first transition the tag is uninitialized
   (`read_bool` returns `false`, `read_quality` returns `"uninitialized"`).
+
+**Fail-closed rule.** An uninitialized signal is **not** a permission. This
+matters for rules whose absence allows an action (interlocks, permits, E-stop
+logic): `read_bool` returns `false` both for "clear" and for "never evaluated".
+Gate permissive logic on `tag_is_good("alarm.<id>")`; it returns `true` only for
+`Good` quality, so an uninitialized or `Bad` signal denies. The same applies
+after a source-link loss. The reference implementation is
+`examples/r0-safety/scripts/safety.rhai`.
 
 Signal tags are **not** published to MQTT/OPC, but they **do** count toward
 the license tag inventory: one `alarm.<id>` point per rule (like field I/O,
@@ -219,6 +228,13 @@ handlers**. An error in one Rhai function is logged; the remaining actions
 still run.
 
 ### `[[alarm.write]]` — held interlock write (the block repeats)
+
+`hold = true` makes the alarm own the output while it is active and rejects
+operator writes. It **hides** the underlying value; it does not erase it. On
+release the value that was stored before the alarm becomes visible again, so a
+pre-alarm command can resume unless the block also sets `off` (written on
+reset) or the script clears the intent while the interlock is unhealthy. See
+`examples/r0-safety/` for the re-arm pattern.
 
 ```toml
 [[alarm.write]]
@@ -258,6 +274,38 @@ Alarm writes are **not advisory**. With `hold = true` (the default):
 `hold = false` keeps the historical one-shot behaviour for pulse commands. It
 is suitable only for momentary actions (horn, acknowledge lamp), never for
 pump/valve/frequency outputs.
+
+Every transition logs the queued writes at info level as a second line:
+`[Alarm] alarm.oil_overheat: delta_as200.oil_pump_start = 1 (reset)` lists the
+value, and `(hold)` marks the value that stays visible while the rule is
+active. Use it to verify that an edited `off` is live after a reload.
+
+Reload reconciliation: on `a` / `r` every live hold is matched against the
+write blocks of the rebuilt catalog. A rule that stays in the catalog but loses
+one `[[alarm.write]]` block (or changes it to `hold = false`) releases that
+target immediately; a changed `on` updates the value readers see; removing the
+rule releases all of its holds. This closes the window where the old interlock
+kept blocking a pump after its write block was removed from the TOML.
+
+A write block **added** to a rule that is still active (for example the event is
+held open by hysteresis) joins that live event right away: `hold = true` takes
+the interlock and queues its `on` value, `hold = false` runs its one-shot action
+once, and an edited `on` queues the new value. An unchanged block is not
+replayed on the next reload; the rule keeps following its hysteresis state.
+Handlers (`rhai`) remain transition hooks and are not re-invoked by a reload.
+
+The virtual-tag evaluator resolves the alarm catalog of the **current
+generation** on every tick, so a new rule bound to a virtual, scratch-pad or
+`system.*` source is evaluated without restarting the evaluator or waiting for
+a virtual-config change.
+
+The `off` value is a **one-shot** write at reset: once the hold is released the
+output is no longer owned by the alarm, so a later script, debug write or SCADA
+command may change it with the normal writer priority. If a Rhai alias keeps a
+logical tag synced to the physical output, put the reset value on **both** tags
+(the `oil-fuel-stand` pump blocks do this) or clear the script's intent while
+the interlock is active; otherwise the script can restore the old logical value
+right after reset.
 
 ### `rhai` — user handlers
 

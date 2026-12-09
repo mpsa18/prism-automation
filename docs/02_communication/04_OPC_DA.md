@@ -1,5 +1,10 @@
 # Legacy OPC DA Integration (Windows Satellite Bridge)
 
+> **Experimental (R0).** The OPC DA satellite bridge is available for
+> evaluation and is not part of the first commercial offer. Treat the bridge
+> configuration and its tag inventory as subject to change; OPC UA is the
+> supported gateway contract.
+
 ## Overview
 Prism integrates with legacy Windows **OPC DA (Data Access 2.05a / 3.0)** servers through an isolated satellite service (`opc_da_bridge.exe`).
 

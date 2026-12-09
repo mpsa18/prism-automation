@@ -1,0 +1,75 @@
+{
+  "release": {
+    "schema": "prism-release-v1",
+    "version": "0.2.0",
+    "created_at": "2026-12-09T16:25:21.362773700+00:00",
+    "files": [
+      {
+        "path": "deploy/linux/prism-update.sh",
+        "sha256": "d1e1e6e986365c2fc314e03919c2ee5c72af03546c048834e558f949659d6911"
+      },
+      {
+        "path": "devtools/debugger/prism-dbg",
+        "sha256": "e6db0c1392a92ffd0ee3ca73212f3f6f3cfffff79b3188aebca6704202427f17"
+      },
+      {
+        "path": "devtools/scanner/prism-scan",
+        "sha256": "9984198fd266a79d4c23625408dc5fd0ec13dbaf7cb6715e3c15a0906ac45450"
+      },
+      {
+        "path": "devtools/scanner/scan.toml",
+        "sha256": "30668bb97798f733e2fbb3b291642ac908849f29fd0b3e7d8b0b9428237a2ce6"
+      },
+      {
+        "path": "devtools/simulator/prism-sim",
+        "sha256": "b1c1e5278ab4c4695b2b6c2e8a2e1c1d3710124179343a9a352fb65a35183dc2"
+      },
+      {
+        "path": "devtools/simulator/sim.toml",
+        "sha256": "9e97876ddff643089c4d6cc1c8102ef0c3ea8a0de55802b68be4be00af5472b8"
+      },
+      {
+        "path": "devtools/sniffer/prism-sniff",
+        "sha256": "d93c9e665efe5ddb38e4655cbdda1aa40358683fa0e4ddf28e1201e59612b337"
+      },
+      {
+        "path": "devtools/sniffer/sniff.toml",
+        "sha256": "9f06fa337eca5a8960e6603a10df0e1837055187de6667535a4f1a8ef5fa0d7f"
+      },
+      {
+        "path": "devtools/tooling/generators/mqtt.toml",
+        "sha256": "b25fe16bd10e58c19ba414123257be31a6888d29df5ff2ab502368b46c76ca5e"
+      },
+      {
+        "path": "devtools/tooling/generators/opc_client.toml",
+        "sha256": "50e751308310173fc2a1b65cbd9caf513423111cdc8b1cd9527c5321e156170e"
+      },
+      {
+        "path": "devtools/tooling/generators/opc_server.toml",
+        "sha256": "510362c5d982f82a925a126fdfc0c96290796af8606aa772f86dd386dbe95591"
+      },
+      {
+        "path": "devtools/tooling/generators/tags.toml",
+        "sha256": "513b2dff76edf895b681257e00dab4932d469eda676679d156411155e201fe81"
+      },
+      {
+        "path": "prism",
+        "sha256": "38f30c441c6a3b417b07ca5604afe161420440c2946fcfc708b482b006023a22"
+      },
+      {
+        "path": "scripts/bindings.toml",
+        "sha256": "d9c7337a20f6ebb37b6a69940266f9503c4978980c20dbda0f1fbfdb0b50585c"
+      },
+      {
+        "path": "scripts/main.rhai",
+        "sha256": "d0614cdff45af1bafa71a00a243eeab326025d46719dee055bbb58521861eb6e"
+      },
+      {
+        "path": "udev/99-industrial-serial.rules",
+        "sha256": "1c536c29d7740140b629fa60d65e100acb35c6f83f964fc617a7805cea748fbb"
+      }
+    ],
+    "signer": "ade9d3058663f2bdd80ee2ea1112008d2fbe1d602fd72865f2157c652c53a9a0"
+  },
+  "signature": "8bb0124ab4ef8332147a6946417353205b30fe5382e476ea0c73d57b4b308999e225345541598f79bafae28fab0569c1b4fa09d5a497b8ddb4ca5f4258a94d07"
+}

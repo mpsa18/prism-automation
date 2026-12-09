@@ -49,6 +49,10 @@ and skipped without hiding the others.
 |---|---|---|
 | `id` | yes | Identifier used by `[[report]].plugin`. |
 | `path` | yes | `.wasm` path relative to `config/` (absolute paths allowed). |
+| `manifest` | no | Signed `.manifest.json`; default is next to the artifact when a signature is requested. |
+| `require_signature` | no | Refuse to load without a valid signed manifest. |
+| `trusted_keys` | no | Trusted Ed25519 public keys (hex) for manifest signers. |
+| `sha256` | no | Independent SHA-256 pin of the `.wasm` (hex). |
 | `enabled` | no | `false` disables the artifact without removing it. |
 | `max_memory_mb` | no | Instance memory limit, default 64. |
 | `fuel_per_call` | no | CPU fuel per render, default `2e9`; `0` = unlimited. |
@@ -229,7 +233,15 @@ Config path relative to `config/`:
 [[plugin]]
 id = "xlsx"
 path = "../plugins/report/report_plugin_xlsx.wasm"
+# manifest = "../plugins/report/report_plugin_xlsx.manifest.json"
+# require_signature = true
+# trusted_keys = ["<ed25519-public-key-hex>"]
+# sha256 = "<artifact-sha256-hex>"
 ```
+
+Integrity fields are verified before the renderer is instantiated; a failed
+check logs an error and the report worker does not start. `prism --check-config`
+verifies the artifact and its manifest before startup as well.
 
 The source of the shipped renderer is `crates/report-plugin-xlsx`; it is a
 small OOXML writer with no external ZIP/Excel dependency, so it builds
@@ -243,6 +255,8 @@ offline.
   `[report] 'oil_protocol': generated <instance>/data/reports/...`.
 - A renderer error is logged with `generation failed`; the button is still
   reset (otherwise a failed attempt would look stuck).
+- A manifest/SHA-256 mismatch or untrusted signer is logged as
+  `artifact verification failed`; the report worker does not start.
 - The tag snapshot is coherent; under an extremely heavy write rate it may be
   best-effort and the log says so.
 

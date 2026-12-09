@@ -54,7 +54,9 @@ module author.
 ## 2. The `prism:device@0.1` contract
 
 WIT: `crates/device-wit/wit/device.wit`; host runtime —
-`crates/device-host`; Rust SDK — `crates/device-sdk`.
+`crates/device-host`; Rust SDK — `crates/device-sdk`. A complete real-world
+driver — the PAMAS S40 particle counter — lives in the public
+[`prism-plugins`](https://github.com/mpsa18/prism-plugins) repository.
 One WASM instance serves **one** device: a module may declare
 several devices, but for each of them the host creates its own plugin
 instance.
@@ -151,7 +153,18 @@ module = "../plugins/counter/device_plugin_counter.wasm"   # relative to the con
 # options = '{"…"}'          # arbitrary JSON for configure()
 # max_memory_mb = 64
 # fuel_per_call = 500000000
+
+# Integrity (optional; recommended for vendor modules):
+# manifest = "../plugins/counter/device_plugin_counter.manifest.json"
+# require_signature = true
+# trusted_keys = ["<ed25519-public-key-hex>"]
+# sha256 = "<artifact-sha256-hex>"
 ```
+
+The integrity fields have the same meaning as in compute modules: the loader
+verifies the signed manifest (SHA-256 + Ed25519) before `get-info`/`configure`
+and refuses an untrusted or tampered artifact. `prism --check-config` verifies
+it before startup as well.
 
 ```toml
 # config/03_wasm/01_source/counter/02_channels.toml — tags of the same device
@@ -252,11 +265,12 @@ optional `tz_offset_min` from `[device.wasm].options`).
 | Symptom | Cause / action |
 |---|---|
 | `artifact not found` | wrong `wasm.module` (path relative to the `config/` directory) |
+| `artifact verification failed` | manifest/SHA-256 mismatch, untrusted signer, or `require_signature` without a manifest |
 | `plugin ABI mismatch` | `get-info().abi` is not equal to `"0.1"` (exact match) |
 | `configure failed: …` | error in your `configure` |
 | `no connection: cannot open serial port …` | port busy/not found; check `prism serial list` |
 | the device reconnects cyclically | `poll()` returned a line error; device timeouts (`Ok(None)`) should not be treated as an error |
-| `poll failed: …` in the log | plugin error; `[device_plugin]` — logs from `host.log` |
+| `poll failed: …` in the LOG screen | plugin error; `[device_plugin]` — `host.log` records, kept in the `prism-dbg` ring-only window |
 | tags "no data" until the first measurement | empty instrument memory is a correct state |
 
 Host limits: instance memory (`max_memory_mb`, default 64), fuel per call

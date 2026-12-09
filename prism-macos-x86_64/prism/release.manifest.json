@@ -1,0 +1,67 @@
+{
+  "release": {
+    "schema": "prism-release-v1",
+    "version": "0.2.0",
+    "created_at": "2026-12-09T16:25:26.570290800+00:00",
+    "files": [
+      {
+        "path": "devtools/debugger/prism-dbg",
+        "sha256": "5e677c8ddb56a1f0fa76b0400afb9e5f21f0a48c1dbe562ad55c0366db9751ef"
+      },
+      {
+        "path": "devtools/scanner/prism-scan",
+        "sha256": "c394c4a31dd671d35b9a78fba8ea2fcbc8124bf32f1a065dd76ae0c1cc945ab9"
+      },
+      {
+        "path": "devtools/scanner/scan.toml",
+        "sha256": "30668bb97798f733e2fbb3b291642ac908849f29fd0b3e7d8b0b9428237a2ce6"
+      },
+      {
+        "path": "devtools/simulator/prism-sim",
+        "sha256": "a530efa39b39a11fadf7cfa83a46daf6f78870d0c1f00b62a3d6079eb0431b97"
+      },
+      {
+        "path": "devtools/simulator/sim.toml",
+        "sha256": "9e97876ddff643089c4d6cc1c8102ef0c3ea8a0de55802b68be4be00af5472b8"
+      },
+      {
+        "path": "devtools/sniffer/prism-sniff",
+        "sha256": "e17776ea17c175634448ee6588294efd517cc76efa9359ca63f3dfc5625dcbae"
+      },
+      {
+        "path": "devtools/sniffer/sniff.toml",
+        "sha256": "9f06fa337eca5a8960e6603a10df0e1837055187de6667535a4f1a8ef5fa0d7f"
+      },
+      {
+        "path": "devtools/tooling/generators/mqtt.toml",
+        "sha256": "b25fe16bd10e58c19ba414123257be31a6888d29df5ff2ab502368b46c76ca5e"
+      },
+      {
+        "path": "devtools/tooling/generators/opc_client.toml",
+        "sha256": "50e751308310173fc2a1b65cbd9caf513423111cdc8b1cd9527c5321e156170e"
+      },
+      {
+        "path": "devtools/tooling/generators/opc_server.toml",
+        "sha256": "510362c5d982f82a925a126fdfc0c96290796af8606aa772f86dd386dbe95591"
+      },
+      {
+        "path": "devtools/tooling/generators/tags.toml",
+        "sha256": "513b2dff76edf895b681257e00dab4932d469eda676679d156411155e201fe81"
+      },
+      {
+        "path": "prism",
+        "sha256": "c7d581109adc14d605680322bf37ea48cbcb91428999ce110bf105aa87708738"
+      },
+      {
+        "path": "scripts/bindings.toml",
+        "sha256": "d9c7337a20f6ebb37b6a69940266f9503c4978980c20dbda0f1fbfdb0b50585c"
+      },
+      {
+        "path": "scripts/main.rhai",
+        "sha256": "d0614cdff45af1bafa71a00a243eeab326025d46719dee055bbb58521861eb6e"
+      }
+    ],
+    "signer": "ade9d3058663f2bdd80ee2ea1112008d2fbe1d602fd72865f2157c652c53a9a0"
+  },
+  "signature": "59abe2c4f76d1cc886fa8dd56ea59b3a5bce44a10c950d919dacb6ff0533d8b48cd9dd3cfb05039097ed5d87f65ed66f92707226589e7f9c13cc9fc234c24303"
+}

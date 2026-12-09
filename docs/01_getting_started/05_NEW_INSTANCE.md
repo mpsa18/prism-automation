@@ -12,7 +12,7 @@ my-project/
   scripts/             Rhai scripts and bindings.toml
   plugins/             WASM modules (device drivers, compute, ML, reports)
   licensing/           license.key and runtime license state
-  devtools/            prism-sim, prism-dbg, prism-scan, prism-sniff, prism-devtools
+  devtools/            prism-sim, prism-dbg, prism-scan, prism-sniff
   data/, logs/         runtime output
 ```
 
@@ -66,22 +66,6 @@ cd my-project
 
 `prism init` never overwrites existing files; it prints `[+] created` and
 `[=] kept` for every path. On Windows use `.\prism.exe init`.
-
-### Option C — scaffold a template project
-
-`prism-devtools` can create a project skeleton with a chosen template
-(`empty`, `minimal`, `standard`, `full`) and a project name:
-
-```bash
-devtools/tooling/prism-devtools init --project my-project --template standard --out my-project
-cp prism.exe my-project/          # the scaffold contains config/scripts only
-cp -R devtools my-project/
-cd my-project
-```
-
-Available templates are documented in `docs/03_tooling/06_DEVTOOLS.md`. Use
-`empty` for production, `standard` to get a working example with commented
-sections.
 
 ## 3. First configuration
 
@@ -137,7 +121,7 @@ config/02_northbound/
   01_mqtt/                       MQTT contract and channels
   02_opc_server/                 OPC UA server
   03_opc_da_bridge/              OPC DA bridge (Windows)
-  04_opc_client/                 OPC UA client generator workspace
+  04_opc_client/                 OPC UA client endpoints
 config/03_wasm/
   01_source/                     WASM device drivers
   02_compute/                    compute blocks
@@ -149,9 +133,6 @@ Ways to fill it:
 
 - **By hand** — start with a device file from `docs/02_communication/01_DEVICES.md`
   and add `[[device.tag]]` entries.
-- **Generators** — `devtools/tooling/prism-devtools generate mqtt|opc-client|opc-server|tags`
-  writes the matching config from the current tag registry; `--dry-run` /
-  `--check` show the result without touching files.
 - **Scanner** — `devtools/scanner/prism-scan` discovers Modbus TCP devices and
   writes a device map (see `docs/03_tooling/04_SCANNER.md`).
 - **Simulator** — `devtools/simulator/prism-sim` serves the configured Modbus
@@ -227,4 +208,4 @@ behavior changes are listed in `CHANGELOG.md` in the release root.
 Further reading: `docs/01_getting_started/01_OVERVIEW.md`,
 `docs/01_getting_started/03_APP_CONFIG.md`,
 `docs/02_communication/01_DEVICES.md`,
-`docs/03_tooling/01_BENCH_TOOLS.md`, `docs/03_tooling/06_DEVTOOLS.md`.
+`docs/03_tooling/01_BENCH_TOOLS.md`.

@@ -8,9 +8,12 @@
 # or put this file next to prism-scan(.exe) and run the binary without flags.
 # Scopes accept single values, lists, ranges and CIDR (ports and units also
 # accept bare integers):
-#   hosts      "127.0.0.1", "192.168.1.0/24", "192.168.1.10-20"
+#   hosts      "127.0.0.1", "192.168.1.0/24", "192.168.1.10-20",
+#              "auto" (local IPv4 subnets), "arp" (OS neighbor table)
 #   ports      "502", "502,15020", "15020-15023"
 #   units      "1", "1-16", "1,3,5"
+# `auto` and `arp` can be combined with explicit tokens, e.g.
+#   hosts = "auto,127.0.0.1". They read local OS state only (no packets).
 # Several [[...]] blocks may be combined to scan several scopes.
 
 [scan]
@@ -20,6 +23,12 @@ serial_timeout_ms = 200    # serial response timeout
 inter_frame_ms = 20        # pause between serial frames
 concurrency = 16           # parallel Modbus TCP / S7 probes
 dedupe_units = true        # one device when several unit ids answer identically
+# `auto`/`arp` expansion cap (addresses, not devices), 1..=4096.
+auto_max_hosts = 1024
+# Interfaces used by hosts = "auto": names or local IPs. Omit to use every
+# active physical IPv4 interface (virtual adapters such as vEthernet, docker,
+# VPN/tun are skipped). Example: auto_interfaces = ["Ethernet"]
+#auto_interfaces = ["Ethernet"]
 
 # ── Discovery ────────────────────────────────────────────────────────────────
 

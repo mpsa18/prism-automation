@@ -104,6 +104,8 @@ serial_timeout_ms = 200  # serial response timeout, 1..60000
 inter_frame_ms = 20      # serial inter-frame gap, 0..10000
 concurrency = 16         # parallel Modbus TCP / S7 probes, 1..256
 dedupe_units = true      # collapse unit ids that answer as one device
+auto_max_hosts = 1024    # cap for hosts = "auto"/"arp", 1..4096
+#auto_interfaces = ["Ethernet"]  # names or local IPs; default all physical IPv4
 ```
 
 All values are optional and use the defaults shown. `concurrency` is used for
@@ -120,8 +122,9 @@ lists the aliases (`units 1-5 answered identically; kept unit 1`). Set it to
 
 At least one discovery block is required. Host scopes accept a single string or
 an array of strings: single addresses, comma/space lists, ranges
-(`192.168.1.10-20`) and CIDR (`192.168.1.0/24`). Ports and unit ids also accept
-bare integers and ranges. Unit ids are `1..247`.
+(`192.168.1.10-20`), CIDR (`192.168.1.0/24`), and the special tokens `auto` and
+`arp` (see below). Ports and unit ids also accept bare integers and ranges. Unit
+ids are `1..247`.
 
 ```toml
 [[modbus_tcp]]
@@ -148,6 +151,26 @@ rack_slots = "0/1,0/2,0/3,0/0"
 hosts = "127.0.0.1"
 ports = "4840"                # default 4840
 ```
+
+### Automatic host discovery
+
+Two tokens save typing when the network is not known yet:
+
+- `hosts = "auto"` expands to the host addresses of the local IPv4 subnets
+  (network and broadcast excluded). It reads the interface table only; no
+  packets are sent. Loopback, link-local and well-known virtual adapters
+  (`vEthernet`, `docker`, `vmnet`, VPN/tun, …) are skipped by default. Pin the
+  selection with `[scan] auto_interfaces` (interface names or local IPs).
+- `hosts = "arp"` expands to the IPv4 neighbors in the OS neighbor table
+  (`arp -a` on Windows, `ip neigh` on Linux). It is a hint, not a sweep: only
+  hosts the OS already knows on the local segment appear. No raw sockets or
+  extra packets are used.
+
+Both can be combined with explicit tokens, for example
+`hosts = "auto,127.0.0.1"`. Expansion is capped by `[scan] auto_max_hosts`
+(default 1024, hard limit 4096); a subnet larger than the cap is an error, so a
+`/16` should be narrowed with `auto_interfaces` or an explicit range. A dry run
+resolves both tokens and prints the resulting scope without connecting.
 
 Every host is probed on every port, and every unit id is tried on every
 endpoint. Modbus TCP discovery reports the reachable function codes. Serial
@@ -198,7 +221,7 @@ multi-dimensional arrays are skipped with a warning.
 
 The symbol table of an uploaded program contains the symbols declared in it.
 DB fields that are not declared as symbols need the DB source or a TIA
-Openness export. An S7-1200/1500 *optimized* DB has no absolute address; the
+Openness export. An *optimized* S7 DB has no absolute address; the
 importer reports such rows and skips them. Uncheck *Optimized block access*,
 export through TIA Openness, or use an OPC UA server.
 
@@ -449,7 +472,7 @@ byte_len = 32
 
 `byte_len` is the payload in bytes (default 32, maximum 240); the scanner reads
 `ceil(byte_len/2)` registers. On S7, `string_format = "raw"` selects a CHAR
-array without the 2-byte Siemens header; the default `s7` format includes it.
+array without the 2-byte S7 header; the default `s7` format includes it.
 
 To keep a known type but let the scanner choose the order:
 

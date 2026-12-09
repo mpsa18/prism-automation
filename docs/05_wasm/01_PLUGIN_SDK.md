@@ -86,7 +86,10 @@ tags) — Rhai.
 Full WIT: `crates/compute-wit/wit/compute.wit`. Key points:
 
 - `get-info() -> plugin-info` — descriptor (name, version, `abi = "0.2"`,
-  `max-blocks`); the host verifies the ABI exactly;
+  `max-blocks`); the host verifies the ABI exactly against `0.2` / `0.2.1`.
+  `0.2.1` is a compatibility marker for a separately licensed product (see
+  `06_operations/01_LICENSING.md` §3.5): the interface is still `0.2`, but hosts
+  older than plugin licensing accept only `0.2` and refuse the artifact.
 - `configure(list<block-spec>) -> result<_, config-error>` — create blocks
   (an error rejects the whole set);
 - `apply-config(specs) -> list<config-error>`, `remove-blocks(ids)` — change
@@ -192,6 +195,12 @@ id = "my-filter"
 path = "../plugins/my-filter/my_filter.wasm"   # relative to the config/ directory
 max_memory_mb = 64
 fuel_per_call = 500000000
+
+# Integrity (optional; recommended for vendor modules):
+# manifest = "../plugins/my-filter/my_filter.manifest.json"
+# require_signature = true
+# trusted_keys = ["<ed25519-public-key-hex>"]
+# sha256 = "<artifact-sha256-hex>"
 ```
 
 `02_blocks.toml` — blocks and their binding to already existing tags:
@@ -201,6 +210,11 @@ fuel_per_call = 500000000
 name = "temp_scale"
 plugin = "my-filter"
 period_ms = 100
+
+# Free-form plugin settings as ordinary TOML tables.
+[block.config]
+mode = "scalar"
+window = 8
 
 [block.params]
 factor = 1.8
@@ -225,17 +239,26 @@ scale = 1.0                     # value / scale goes to the tag
 # tag = "calculations.scale_reset"
 ```
 
-3. Restart Prism or press `r` in the console: device modules and scripts are
-   reloaded automatically, but a **compute module's TOML** is not — a granular
-   reload leaves `03_wasm/02_compute/**` alone (only the `.wasm` artifact itself
-   is staged, §7). Input/output tags must exist — they are declared by
-   devices (`config/01_southbound/`, `config/03_wasm/01_source/`) or by virtual
-   tags; otherwise the block starts with `NaN`/`Bad` at the input, and a
-   write to an unknown output is skipped (with a warning in the log).
+3. Save the TOML: a granular apply restarts the compute runner and the
+   `[[block]]`/`[[plugin]]` changes take effect; the `.wasm` artifact itself is
+   staged with confirmation (§7). Input/output tags must exist — they are
+   declared by devices (`config/01_southbound/`, `config/03_wasm/01_source/`)
+   or by virtual tags; otherwise the block starts with `NaN`/`Bad` at the
+   input, and a write to an unknown output is skipped (with a warning in the
+   log).
 
-License: WASM modules are not licensed separately — there is no feature gate
-or module-count limit; everything works in the free version as well. The only
-license limit is the number of tags (`../06_operations/01_LICENSING.md`).
+License: the number of WASM modules is not limited and the core license does
+not gate them — custom modules work in the free version as well. A separately
+sold vendor product (for example `prism-adrc`) can require its own signed
+license: place `licensing/wasm_licenses/<product>.license.key` as described in
+`06_operations/01_LICENSING.md`. There is no config key for the gate.
+`prism-adrc` runs one block without any license; a paid license adds
+`max_blocks` (`None`/omitted = unlimited) and the host starts at most that many
+blocks.
+
+The built-in `prism-pid` module is free and unlimited: it never asks for a
+plugin license and any number of blocks may share one instance. See
+[`05_PID.md`](05_PID.md).
 
 ## 4. Reference for `config/03_wasm/02_compute/<module>/*.toml`
 
@@ -245,6 +268,10 @@ license limit is the number of tags (`../06_operations/01_LICENSING.md`).
 | `defaults.error_policy` | string | `log_and_hold` | reaction to a WASM call error |
 | `plugin[].id` | string | — | identifier for references from blocks |
 | `plugin[].path` | string | — | path to the `.wasm` relative to the `config/` directory |
+| `plugin[].manifest` | string | — | signed `<artifact>.manifest.json`; when omitted, the default next to the `.wasm` is used only if a signature is requested |
+| `plugin[].require_signature` | bool | `false` | refuse to load without a valid signed manifest |
+| `plugin[].trusted_keys` | array | `[]` | trusted Ed25519 public keys (hex); a manifest is accepted only from this list |
+| `plugin[].sha256` | string | — | independent SHA-256 pin of the `.wasm` (hex) |
 | `plugin[].enabled` | bool | `true` | disable the module without removing it |
 | `plugin[].max_memory_mb` | int | `64` | instance memory limit |
 | `plugin[].fuel_per_call` | int | `500000000` | CPU fuel per call |
@@ -256,7 +283,7 @@ license limit is the number of tags (`../06_operations/01_LICENSING.md`).
 | `block[].enabled` | bool | `true` | disable the block |
 | `block[].name` | string | — | block name for logs |
 | `block[].error_policy` | string | defaults | policy override |
-| `block[].config` | string | — | free-form plugin configuration (usually JSON) |
+| `block[].config` | table \| string | — | free-form plugin configuration: native TOML table (`[block.config]`) or a legacy JSON string; the host converts a table to JSON |
 | `[block.params]` | map | — | static numeric parameters |
 | `[[block.input]] tag` | string | — | input tag; order = order in the frame |
 | `[[block.output]] tag` | string | — | output tag; order = order of values |
@@ -266,6 +293,14 @@ license limit is the number of tags (`../06_operations/01_LICENSING.md`).
 | `[[block.event]] message` | string | — | template: `{block}`, `{code}`, `{value}` |
 | `[[block.command_tag]] name/tag` | string | — | universal command: tag change → `block-command` |
 | `[[block.param_tag]] name/tag` | string | — | runtime override of a parameter from a tag |
+
+**Integrity.** Vendor artifacts are signed by the vendor: `<artifact>.manifest.json`
+carries SHA-256 and an Ed25519 signature. Configure `trusted_keys` and set
+`require_signature = true` for vendor modules. The loader verifies the manifest
+before instantiation; a failed hot-reload keeps the running version.
+`prism --check-config` verifies every artifact the enabled configuration will
+load and fails before startup on a missing file, missing manifest, untrusted
+signer or hash mismatch.
 
 Semantics:
 
@@ -347,7 +382,7 @@ cargo build --target wasm32-wasip2 --release
 
 Copy the resulting `.wasm` into `plugins/` of the project and reference it in
 the module configuration (section 3.3). `prism --check-config` validates the
-configuration; load errors appear in `logs/prism.log`.
+configuration and the artifact manifest; load errors appear in `logs/prism.log`.
 
 ## 6. The `ComputePlugin` trait
 
@@ -450,12 +485,15 @@ cannot cross.
 3. Run the module end-to-end in a test instance: input tag → block → output
    tag in the registry. Check that a corrupted artifact is not applied and a
    valid one waits for explicit confirmation.
-4. Logs: `[compute]` (runtime) and `compute_plugin` (from `host.log`).
+4. Logs: `[compute]` (runtime) and `compute_plugin` (from `host.log`);
+   plugin records live in the in-memory ring for `prism-dbg` only and do not
+   enter the core file/console log. They carry the module id as `[<id>] …`, and
+   `prism-dbg tui` opens one LOG window per module (`w` / `Shift+W`).
 
 | Symptom | Cause / action |
 |---|---|
 | `artifact not found` | wrong `path` (it is relative to the `config/` directory) |
-| `plugin ABI mismatch` | `get-info().abi` is not equal to `0.2` (exact match) |
+| `plugin ABI mismatch` | `get-info().abi` is neither `0.2` nor `0.2.1` (exact match) |
 | `configure failed: …` | your `Err` from `configure`; check the `block-spec` |
 | `non-finite output … skipped` | `NaN/Inf` output; return `skip_write` or fix the math |
 | `input tag … not found` | the tag is not declared by devices (`01_southbound/`, `03_wasm/01_source/`) or virtual tags |

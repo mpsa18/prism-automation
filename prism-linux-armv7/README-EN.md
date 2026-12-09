@@ -1,8 +1,8 @@
-# Prism 0.1.1 — getting started
+# Prism 0.2.0 — getting started
 
 This is a ready-to-use bundle. Nothing needs to be installed: every program is
-already built and sits next to this file. There are three entry points, from
-the simplest to the most advanced.
+already built and sits next to this file. There are two entry points, from the
+simplest to the most advanced.
 
 ## What is where
 
@@ -18,11 +18,19 @@ prism-linux-armv7/
     ├── prism — the main program
     ├── config/ — devices, tags, MQTT, OPC UA
     ├── scripts/ — Rhai scripts
-    └── devtools/ — scanner, sniffer, configurator, simulator, debugger
+    └── devtools/ — scanner, sniffer, simulator, debugger
 ```
+
+Documentation ships separately as a single shared archive
+`prism-0.2.0-docs.zip`: download it from the release page and unpack it
+into the root of this bundle to get the `docs/` folder. In the public release
+repository the same folder sits at its root.
 
 `prism/` is the instance. You can rename it or copy it as a whole; every path in
 the configuration is resolved from this folder.
+
+When the bundle is signed, `prism/` also contains `release.manifest.json` and
+`release.pub`; on startup `prism` verifies the signature and file hashes.
 
 Verify the bundle with `SHA256SUMS`: on Linux/macOS run
 `sha256sum -c SHA256SUMS` (on macOS `shasum -a 256 -c SHA256SUMS`), in Git Bash
@@ -60,40 +68,23 @@ cd prism
 ./devtools/sniffer/prism-sniff            # run the sniffer
 ```
 
-More: `../docs/03_tooling/01_BENCH_TOOLS.md`, `../docs/03_tooling/04_SCANNER.md` and
-`../docs/03_tooling/05_SNIFFER.md`. Configurator: `../docs/03_tooling/06_DEVTOOLS.md`.
+More: `docs/03_tooling/01_BENCH_TOOLS.md`, `docs/03_tooling/04_SCANNER.md` and
+`docs/03_tooling/05_SNIFFER.md`.
 
-## 2. Equipment configurator — `prism-devtools`
+## 2. Platform — `prism`
 
-`prism-devtools` (in `prism/devtools/tooling/`) is the configuration tool. It
-removes manual copy-paste:
+### A new project
 
-- `init` — create a whole project (`empty`, `minimal`, `standard`, `full`);
-- `scaffold` — add one device, tag, virtual tag, alarm, history entry, script
-  or poll;
-- `generate tags` — generate a batch of tags from a pattern: addresses, types,
-  scales, `full`/`delta`/`annotated` modes, `--draft` for a disabled draft;
-- `generate mqtt` — build `tags.toml`, channels and payload templates;
-- `generate opc-server` / `generate opc-client` — OPC UA nodes and endpoints;
-- `import inventory` and `inventory export` — exchange tag lists as TOML/CSV:
-  between projects and into a report for engineers;
-- `validate rhai` — check scripts before start;
-- `trim mqtt` — remove rules for tags that no longer exist.
-
-The key point: generated TOML files contain comments with every available
-option, not only the ones you chose. They stay editable without memorising the
-schema.
+`prism/` is a ready instance: rename it or copy it as a whole. To create another
+project from scratch, put `prism` into an empty folder and run:
 
 ```text
-cd prism
-./devtools/tooling/prism-devtools --help
-./devtools/tooling/prism-devtools scaffold --help
-./devtools/tooling/prism-devtools generate tags --help
+./prism init
 ```
 
-More: `../docs/03_tooling/06_DEVTOOLS.md`.
-
-## 3. Platform — `prism`
+`prism init` writes the instance skeleton and the minimal configuration and
+never overwrites existing files. Devices, tags and northbound configs are
+edited by hand in `config/`.
 
 ### Set the instance name first
 
@@ -175,20 +166,20 @@ MQTT and OPC UA. Details in `examples/tour/README.md`.
 
 This is Prism Community edition: up to **128 active tags** per instance without
 a license file. Above the limit a 60-minute demo window runs; commercial keys
-are not sold yet. Details: `../docs/06_operations/01_LICENSING.md`.
+are not sold yet. Details: `docs/06_operations/01_LICENSING.md`.
 
 ## Documentation
 
-Documentation is shared by all platforms: it lives in `../docs/` at the release
-root or in the separate `prism-<version>-docs.zip`.
+Documentation is not part of this bundle. Download `prism-0.2.0-docs.zip`
+from the release page and unpack it into the bundle root — the chapters appear
+in `docs/`.
 
-Start with `../docs/01_getting_started/01_OVERVIEW.md`. Then pick by task:
+Start with `docs/01_getting_started/01_OVERVIEW.md`. Then pick by task:
 
-- `../docs/02_communication/01_DEVICES.md` — protocols and tags;
-- `../docs/04_logic/02_ALARMS.md` — alarms;
-- `../docs/04_logic/01_RHAI.md` — scripts and virtual tags;
-- `../docs/02_communication/02_MQTT.md` and `../docs/02_communication/03_OPC_UA.md` — northbound;
-- `../docs/03_tooling/01_BENCH_TOOLS.md` — the whole toolset and debugging without hardware;
-- `../docs/03_tooling/06_DEVTOOLS.md` — the configurator: generators, scaffold, import.
+- `docs/02_communication/01_DEVICES.md` — protocols and tags;
+- `docs/04_logic/02_ALARMS.md` — alarms;
+- `docs/04_logic/01_RHAI.md` — scripts and virtual tags;
+- `docs/02_communication/02_MQTT.md` and `docs/02_communication/03_OPC_UA.md` — northbound;
+- `docs/03_tooling/01_BENCH_TOOLS.md` — the whole toolset and debugging without hardware.
 
-The guides in `../docs/` are in English.
+The guides in `docs/` are in English.

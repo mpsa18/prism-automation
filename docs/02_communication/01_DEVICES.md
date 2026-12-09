@@ -6,8 +6,13 @@ Prism talks to PLCs, remote I/O, meters and sensors through **southbound
 protocol directories** — every device and its tags live together in
 `config/01_southbound/`:
 
-- `modbus/`: Modbus TCP, RTU (RS-485/RS-232) and ASCII;
-- `s7comm/`: S7 PLCs over ISO-on-TCP (port 102);
+- `modbus/`: Modbus TCP, RTU (RS-485/RS-232) and ASCII. A subdirectory is
+  either a per-device master config (`[[device]]` with `[device.tcp]` or
+  `[device.serial]`) or a **line** with `line.toml`; the line role chooses
+  whether Prism polls (`master`) or is the device (`slave`), see §2.6;
+- `s7comm/`: S7 PLCs over ISO-on-TCP (port 102). A subdirectory is either a
+  per-device client config (`[device.s7]` with `host`/`port`) or a **line**
+  with `line.toml` that turns Prism into an S7 server (see §3.3);
 - `virtual_tags/`: computed (Rhai) and scratch-pad tags with no physical I/O;
 - `alarms/`: declarative alarm rules (`04_logic/02_ALARMS.md`).
 
@@ -34,10 +39,16 @@ config/01_southbound/
 │   │   ├── control.toml         # [[device.tag]] files, split by purpose
 │   │   └── telemetry.toml
 │   ├── flow_meter/              # RTU device on RS-485
-│   └── energy_meter/            # ASCII device
+│   ├── energy_meter/            # ASCII device
+│   ├── oil_bus/                 # Line: explicit role/transport
+│   │   ├── line.toml            # [line] role = "slave", transport, endpoint
+│   │   └── devices.toml         # [[device]] map served by Prism (§2.6)
 ├── s7comm/
 │   ├── defaults.toml
-│   └── plc_s7/plc.toml          # [[device]] + [device.s7] + [[device.tag]]
+│   ├── plc_s7/plc.toml          # [[device]] + [device.s7] + [[device.tag]] (client)
+│   └── prism_cpu/               # Line: Prism answers S7 clients
+│       ├── line.toml            # [line] role = "server", listen, pdu_size
+│       └── devices.toml         # [[device]] map served by Prism (§3.3)
 ├── opcua/
 │   └── lab_instrument/meter.toml # [[device]] + [device.opcua] + node ids (03_OPC_UA.md)
 └── virtual_tags/
@@ -52,7 +63,9 @@ When a protocol directory is loaded (`config/01_southbound/01_modbus/`, `s7comm/
 
 1. **Defaults loading.** `defaults.toml` in the protocol directory defines the
    defaults of **that directory's devices** (§1.4).
-2. **Device directory discovery.** Each subdirectory is one device:
+2. **Device directory discovery.** Each subdirectory is one device, unless it
+   contains `line.toml` — then it is a **line**, loaded by the line loader
+   (§2.6), and never treated as a device module:
    - all `*.toml` files inside it (recursively, sorted by path) are gathered;
      directory symlinks are followed but cycle-safe (a loop is skipped);
    - connection tables and `[[device.tag]]` arrays are merged across the files
@@ -100,13 +113,25 @@ add only their transport-specific parts.
 | `word_order` | `"be"` \| `"le"` | ○, be | Multi-register word order for the whole device; cascades into tags (§1.3) |
 | `byte_order` | `"be"` \| `"le"` | ○, be | Byte order inside each 16-bit word; cascades into tags |
 | `poll_interval_ms` | integer | ○, 500 | Pause between successful polling cycles; `0` is invalid; filled from `[defaults.device]` |
-| `timeout_ms` | integer | ○, 2000 | Budget for connect, for one full read cycle (**per readable tag**), for every write and for disconnect; `0` is invalid; filled from `[defaults.device]` |
+| `timeout_ms` | integer | ○, 2000 | Budget for connect, for one wire request/wave of a read cycle (a block read is one request; parallel TCP sessions start in one wave), for every write and for disconnect; `0` is invalid; filled from `[defaults.device]` |
 | `watchdog` | table | ○ | Poller stall supervision (§1.6) |
 | `failover` | table | ○ | **Reserved**: `target` / `fail_value` / `restore_value` are parsed but not acted upon yet |
 | `[[device.tag]]` | array | ○ | The device's tags (alias: top-level `[[tag]]`) |
 | `[device.tcp]` | table | ✅ for `transport = "tcp"` | §2.1 |
 | `[device.serial]` | table | ✅ for `transport = "rtu"`/`"ascii"` | §2.2 |
 | `[device.s7]` | table | ✅ for `protocol = "s7comm"` | §3 |
+
+`poll_interval_ms` is a **pause after a successful cycle**, not a fixed-rate
+deadline: the full cycle is the device read + publishing/processing + the
+pause. A cycle longer than the configured period with a short read means the
+runtime/publish path, not the device. `prism-dbg` shows this breakdown as
+`CYCLE`, `READ` and `LAG P99` in `DIAGNOSTICS → DEVICES`.
+
+For high-rate sources (encoders, fast meters), give the device its own small
+tag set and its own `poll_interval_ms` instead of sharing a large scan. If the
+source closes a control loop or needs hard timing, keep the fast loop in a
+PLC/drive or a dedicated RT daemon and let Prism consume the computed
+position/speed.
 
 ### 1.2 `[[device.tag]]`
 
@@ -254,8 +279,9 @@ Notes:
 - editing a file of one device module is applied on the fly: only the pollers
   of that module restart, and their last values, quality and alarms survive
   ([`04_logic/01_RHAI.md`](../04_logic/01_RHAI.md) §6). A changed tag list, a
-  new device or a new tag does not restart anything by itself: the log asks
-  for `r` + Enter, which rebuilds everything.
+  new device or a removed device is applied as a generation swap (`a`): only
+  the pollers of the affected devices restart, the other devices keep polling
+  through the swap, and their values, quality and alarms survive.
 
 ### 1.5 Reconnect & retry (`[device.reconnect]`, `[defaults.reconnect]`)
 
@@ -332,6 +358,7 @@ description = "Flow meter reading"
 | `ip` | string | ✅ (or `[defaults.tcp].ip`) | – | IPv4 address; digits and dots only |
 | `port` | u16 | ○ | 502 | TCP port; `0` invalid |
 | `unit_id` | u8 | ○ | 1 | Modbus slave address |
+| `connections` | 1…16 | ○ | 1 | TCP sessions used to overlap the independent block reads of one scan; `1` keeps one request at a time. A device that accepts only one client stays on the default |
 | `word_order`, `byte_order` | `"be"`/`"le"` | ○ | – | Fallback orders for the tags of this device (§1.3) |
 
 ### 2.2 Serial RTU — `[device.serial]`
@@ -390,7 +417,9 @@ must hit, otherwise connect fails with the candidate list):
 | `echo` | `"off"`/`"strip"` | `off` | `strip` — drop the leading bytes that repeat our own frame (adapter/device echo) |
 
 Two devices may not share a `serial_port` (trimmed, case-insensitive) — such a
-configuration is rejected. On a bench the line is emulated: the core opens one
+configuration is rejected, except for devices of the same **RTU master line**:
+they form one multi-drop bus and share one transport, with `unit_id` selected
+per transaction (§2.6.4). On a bench the line is emulated: the core opens one
 end of a virtual pair and `prism-sim` serves the other through a `[[serial]]`
 block of the bench file
 ([`03_tooling/02_SIMULATOR.md`](../03_tooling/02_SIMULATOR.md)).
@@ -474,6 +503,319 @@ byte_order = "be"
 fail_strategy = "last_known"
 ```
 
+### 2.6 Modbus lines: master, slave/server and mirror
+
+A **line** is a directory under `01_modbus/` that contains a TOML file with a
+`[line]` section. Use a line when several devices share one physical bus, or
+when Prism itself must act as a Modbus device for an external master.
+
+The line owns the transport (port/baud or TCP endpoint). The devices on the
+line own only their `unit_id` and tags.
+
+#### 2.6.1 Roles at a glance
+
+| `role` | Who initiates | What Prism does |
+|---|---|---|
+| `master` | Prism | Polls the devices (ordinary device pollers) |
+| `slave` | the external master | Answers requests to **its own** `unit_id`; passively mirrors traffic to other unit ids |
+
+`transport` selects the framing: `rtu`, `ascii` or `tcp`.
+
+#### 2.6.2 Directory layout
+
+```text
+config/01_southbound/01_modbus/
+├── io_controller/            # ordinary per-device config (TCP), no line.toml
+│   └── plc.toml
+└── rtu_meter/                # a LINE: any *.toml with a [line] section
+    ├── line.toml             # [line]: role, transport, endpoint (recommended name)
+    └── devices.toml          # [[device]] / [[device.tag]]
+```
+
+Rules:
+
+- Any `*.toml` with a top-level `[line]` table is a line file; `line.toml` is
+  the conventional name but the name is free (`00_bus.toml` works too).
+  Exactly one line file per directory: two files with `[line]` are rejected as
+  ambiguous. A directory without a line file is loaded as an ordinary device
+  module, and its `[[device]]` blocks are treated as polled devices (typically
+  failing with “serial section required”).
+- `[[device]]` blocks may be written in `line.toml` itself; any other `*.toml`
+  in the same directory is merged as devices. Do not repeat the same device in
+  two files — that produces duplicate tags.
+- A directory whose name starts with `#` is ignored by the config loader
+  (the same convention as other disabled template folders).
+- A line directory may be nested (for example
+  `01_modbus/rtu_config/rtu_meter/`); the normal device loader does not descend
+  into it.
+- Everything under a line directory belongs to one generation: editing it is
+  applied by a **generation swap plus a restart of the line listeners**; the
+  pollers, scripts and other devices keep running.
+
+A master line has no address of its own: it addresses slaves by their
+`unit_id`. `[line].unit_id` is only meaningful for `role = "slave"` (Prism's
+own address on the bus, 1..247).
+
+#### 2.6.3 Slave line — Prism is the Modbus device
+
+```toml
+# config/01_southbound/01_modbus/rtu_meter/line.toml
+[line]
+name        = "rtu_meter"
+role        = "slave"
+transport   = "rtu"
+enabled     = true
+serial_port = "COM3"
+baud_rate   = 57600
+parity      = "none"
+data_bits   = 8
+stop_bits   = 1
+unit_id     = 247           # Prism's own address on the bus, 1..247
+
+# Optional half-duplex control, same fields as [device.serial.rs485]:
+# [line.rs485]
+# mode = "auto"
+```
+
+```toml
+# config/01_southbound/01_modbus/rtu_meter/devices.toml
+[[device]]
+name         = "io_module"
+unit_id      = 4            # the real slave on the bus
+slave_offset = 0            # base in Prism's own register map
+
+[[device.tag]]
+name      = "module_di0"
+address   = 0x50
+register  = "holding"
+data_type = "word"
+access    = "rw"
+
+[[device]]
+name         = "plc_mirror"
+unit_id      = 1
+slave_offset = 1000
+
+[[device.tag]]
+name      = "oil_heat_signal"
+address   = 120
+register  = "coil"
+data_type = "bool"
+access    = "rw"
+```
+
+**Slave devices must not set `transport` or `[device.serial]`.** The line owns
+the port. `unit_id` may also stay in a copied `[device.serial]` block; a
+top-level `unit_id` wins. `slave_offset` is valid only for `role = "slave"`.
+
+| Field | Semantics |
+|---|---|
+| `unit_id` | Address of the **real** slave on the bus (also used to attribute mirror frames) |
+| `slave_offset` | Added to every tag address when the tag is served under **Prism's** `unit_id`; default 0 |
+
+Address matching for the mirror always uses the real addresses (no offset).
+Choose distinct offsets for devices whose addresses overlap in the same table:
+Prism's own map is one flat register space, and the first matching tag wins.
+
+##### What Prism answers (its own `unit_id`)
+
+Prism serves FC1/2/3/4 reads and FC5/6/15/16 writes from the live tag registry.
+`access`, `min`/`max` and alarm holds are respected. Unknown registers return
+exception `0x02`; a mapped tag without a good sample returns `0x04`.
+
+Broadcast (unit 0) writes are applied and never answered.
+
+**Prism does not answer requests addressed to other unit ids.** A Modbus slave
+has one address; a single server cannot answer for several units. To expose
+several devices through Prism, place them in the same map under Prism's own
+`unit_id` and separate overlapping addresses with `slave_offset`.
+
+##### What Prism mirrors (other unit ids)
+
+On RTU/ASCII Prism listens to every frame on the bus:
+
+- **Reads (FC1–4).** Requests are paired with the slave's response; the covered
+  tags are decoded with their `data_type`, `scale`, `offset`, word/byte order
+  and published as normal samples.
+- **Writes (FC5/6/15/16).** The written value is mirrored once the slave
+  confirms the write: FC5/6 echo the request; FC15/16 answer with start and
+  quantity. This is the usual case for output modules — a PLC writes them and
+  never reads them back.
+- Mirror values are **read-only**: a single-master bus has no slot for a second
+  master, so Prism cannot write to foreign slaves.
+- A device becomes `online` after the first matched mirrored value; before that
+  it is `offline` and its tags have no data.
+- The tag's `register` table must match the wire function code:
+  `holding` for FC6/FC16, `coil` for FC5/FC15. A mismatch is reported in the
+  log as `no tag matched`.
+
+A TCP slave line has no shared bus and therefore no passive mirror: clients see
+only Prism's own map. A request for another unit id is answered with the
+gateway exception `0x0B`.
+
+#### 2.6.4 Master line — Prism polls the bus
+
+```toml
+# config/01_southbound/01_modbus/plc_line/line.toml
+[line]
+name        = "plc_line"
+role        = "master"
+transport   = "rtu"
+serial_port = "COM7"
+baud_rate   = 19200
+
+[[device]]
+name    = "plc1"
+unit_id = 5
+
+[[device.tag]]
+name      = "speed"
+address   = 0
+register  = "holding"
+data_type = "word"
+
+[[device]]
+name    = "plc2"
+unit_id = 6
+
+[[device.tag]]
+name      = "speed"
+address   = 0
+register  = "holding"
+data_type = "word"
+```
+
+`role = "master"` builds ordinary polled devices: the line supplies the
+transport, each `[[device]]` supplies `unit_id` and tags.
+
+- An **RTU** master line owns one physical bus and may list several devices.
+  They share one port; Prism serializes transactions and selects the device's
+  `unit_id` before each request. A per-transaction timeout keeps an absent
+  slave from blocking the rest of the line. All devices of the line must use
+  the same frame format (the line's `baud_rate`, `data_bits`, `stop_bits`,
+  `parity`, `rs485`). Duplicate `unit_id` values are rejected.
+- An **ASCII** master line still supports one device per port.
+- A **TCP** master line may list several devices; each gets its own connection.
+  `connections = N` (1…16, default 1) in `[line]` opens N sessions per device and overlaps the independent register-table reads in one scan. A device that accepts only one client must stay at 1; the default keeps the original one-request-at-a-time behaviour.
+- A master line must not use `slave_offset`.
+- Devices from different lines, or direct `[device.serial]` devices, still
+  cannot share a port.
+
+#### 2.6.5 Bridging values that are not on the bus
+
+A slave-line tag is a separate tag in Prism's store. If the value is produced
+by another device (for example, a PLC coil polled over TCP), the line will not
+see it on RS-485 — there is no such traffic. Copy it explicitly with
+`mirror_to` on the **source** tag:
+
+```toml
+# plc/heaters.toml — the polled PLC coil
+[[device.tag]]
+name      = "oil_heat_signal"
+address   = 120
+data_type = "bool"
+register  = "coil"
+access    = "rw"
+mirror_to = "plc_mirror.oil_heat_signal"
+```
+
+After every Good poll of the source the value is written to the line tag
+host-side (slave tags have no poller, so the write applies immediately). The
+line's register map then serves it to an external master. This is a bridge
+inside Prism, not a capture of RS-485 traffic.
+
+#### 2.6.6 Diagnostics
+
+The slave listener logs its lifecycle and the first frame of every observed
+unit/function-code pair:
+
+```text
+[Slave] Modbus RTU line 'rtu_meter' listening on COM3 (unit 247, 2 device(s), 6 tag(s))
+[Slave] observed unit 4 fc 6 start 80 qty 1 (first frame for this unit/fc)
+[Slave] Device 'io_module' is ONLINE (mirror follows unit 4)
+```
+
+Useful lines and what they mean:
+
+| Log line | Meaning |
+|---|---|
+| `cannot open COM3: ... (os error 5)` | The port is held by another process (second Prism, `prism-dbg`, PLC tool, sniffer). The task retries every 2 s and starts by itself once the port is free. |
+| `serial listener failed: ...` | The port opened but the stream failed; the task restarts after 2 s. |
+| `observed unit U fc F start A qty Q` | A CRC-valid request from the bus reached the mirror decoder. `F` is the wire function code. |
+| `no tag matched (check the tag register/address ...)` | The frame arrived, but no line tag has this table/address. Check `register` (FC6/16 → holding, FC5/15 → coil) and `address`. |
+| `Device '...' is ONLINE` | The first mirrored value matched a tag; the device is green in the debugger. |
+
+Step-by-step when a line shows no values:
+
+1. **Is the listener running?** Look for the `listening on ...` line. If it is
+   followed by `cannot open`, free the port: close `prism-sniff`, another
+   Prism instance, the PLC programming tool and `prism-dbg`'s direct Modbus
+   source. Windows COM ports are exclusive.
+2. **Is the bus alive?** Use a passive tap: `prism-sniff` with a `[[source]]`
+   `kind = "serial"`, `mode = "tap"`, the same port/baud. It never writes. If
+   the port is held by Prism, use a **second** USB-RS485 adapter as the tap.
+   The sniffer prints the real `unit/fc/address/value` of every frame.
+3. **Does the tag match the frame?** Compare the sniffer's `unit`, `fc` and
+   `address` with the line device's `unit_id`, `register` and `address`.
+4. **Right physical segment?** The adapter must tap the same A/B pair (and
+   ground) as the PLC↔module bus — not another port of the PLC and not an
+   expansion bus. Try swapping A/B; check the baud/parity/stop bits.
+5. **Simulator?** `prism-sim` does not emulate a slave line: it serves only
+   devices with a transport (`tcp`/`rtu`/`ascii`). Line tags never appear as a
+   live Modbus endpoint in the simulator; use the real bus or a manual master.
+
+The RTU listener delimits frames by known Modbus lengths plus CRC, not only by
+the 3.5-character idle gap. A request and its immediate echo (often less than
+2 ms apart at 57600 baud) are therefore split correctly instead of being
+dropped as one invalid frame.
+
+#### 2.6.7 Port ownership and reload
+
+A serial port can be owned by exactly one party: a master device and a slave
+line on the same port are rejected at load time. Comment out the RTU device
+while Prism listens as a slave.
+
+Edits anywhere under a line directory are applied without stopping the rest
+of the program: Prism rebuilds the tag/alarm generation (state is carried
+over), then stops and reopens only the line listeners, because a listener owns
+its port or socket and bakes the register map at start. Pollers, scripts,
+compute/ML/report runners and MQTT stay connected; a reload of one line does
+not restart the other lines' data flow. Deleting `line.toml` stops that line's
+listener as well. Other device modules keep their granular reload behavior
+(§1.4).
+
+The old `01_modbus/00_slave/` layout is no longer special: a `00_slave`
+directory with config files but no `line.toml` is rejected with a migration
+hint. Create `line.toml` there (or move its files to a line directory) and set
+`role = "slave"`, `transport = "rtu"`.
+
+#### 2.6.8 Worked example — oil stand
+
+The pilot has a PLC as the RTU master writing a remote I/O module:
+
+```text
+PLC ── Modbus RTU (57600 8N1) ──► remote I/O (unit 4, holding 0x50)
+ │
+ └── RS-485 A/B also tapped by the PC adapter (COM3)
+
+Prism (unit 247) hears: 04 06 00 50 00 01 48 4E  (write 1 to 0x50)
+                        04 06 00 50 00 01 48 4E  (echo)
+```
+
+Configuration:
+
+- `rtu_meter/line.toml`: `role = "slave"`, COM3, 57600, own `unit_id = 247`.
+- `rtu_meter/devices.toml`: `io_module` with `unit_id = 4`,
+  `module_di0` at holding `0x50`.
+- The PLC also owns a TCP coil `plc.oil_heat_signal`; a `mirror_to`
+  on that tag copies it into `plc_mirror.oil_heat_signal` (offset 1000)
+  so an external RTU master can read it from Prism's map.
+
+Expected result: `module_di0` follows the PLC's PWM writes, the device goes
+online, and an external master polling Prism at unit 247 reads:
+- holding `0x50` → `module_di0`;
+- coil `1000 + 120` → the bridged heat signal.
+
 ---
 
 ## 3. S7comm (`config/01_southbound/02_s7comm/`)
@@ -531,12 +873,69 @@ Rules and notes:
   `dword`/`dint`/`real` 4 bytes;
 - `pe` (inputs) is read-only; `pa`, `db`, `mk` are writable;
 - strings: `data_type = "string"` plus `string_format = "s7"` (default) reads a
-  Siemens `STRING[N]` with its 2-byte header (`byte_len` is the payload length,
+  S7 `STRING[N]` with its 2-byte header (`byte_len` is the payload length,
   32 by default); `string_format = "raw"` (`chars`/`bytes`) reads a CHAR array
   without header;
 - neighbouring tags are merged into larger S7 jobs (gap ≤ 4 bytes); a block the
   CPU rejects is re-read tag-by-tag so one bad address does not mute the rest;
 - `address`, `register` and `node_id` are rejected on S7 tags.
+
+### 3.3 S7comm server lines: Prism as an S7 device
+
+A directory under `02_s7comm/` with a TOML file containing a `[line]` section
+is a **line**, not a client device. `line.toml` is the conventional name, but
+any `*.toml` works; two line files in one directory are rejected. The line
+answers ISO-on-TCP (RFC 1006) clients as an S7 CPU: COTP connection confirm,
+setup communication, Read Var and Write Var. The memory map is built from the
+usual `[[device.tag]]` blocks with `[device.tag.s7]` addresses.
+
+```toml
+# config/01_southbound/02_s7comm/prism_cpu/line.toml
+[line]
+name     = "prism_cpu"
+role     = "server"      # server | slave (alias); master is rejected
+listen   = "0.0.0.0:102"
+pdu_size = 480           # negotiated maximum, 240..=960
+
+[[device]]
+name = "prism_cpu"
+
+[[device.tag]]
+name      = "temperature"
+data_type = "real"
+access    = "rw"
+[device.tag.s7]
+area   = "db"
+db     = 1
+offset = 4
+```
+
+- **`role = "server"`** (alias `"slave"`) — Prism never initiates a
+  connection. `listen` defaults to `0.0.0.0:102`; `pdu_size` defaults to 480.
+  `role = "master"` is rejected: keep a normal S7 client folder with
+  `[device.s7]` instead.
+- **Addressing** is the same as §3.2: `db`/`mk`/`pa`/`pe`, big-endian,
+  `bool` + `bit` for bit tags, S7 `STRING[N]` or raw CHAR arrays. Overlapping
+  byte/bit ranges inside one line are rejected.
+- **Reads** return live registry values. A read range may include gaps between
+  mapped tags; gaps are zero-filled. A range with no mapped tag returns item
+  error `0x0A`, a bad-quality tag `0x01`.
+- **Writes** must fully cover every tag they touch: an unmapped gap, a partial
+  multi-byte value, a read-only tag or a write to `pe` is rejected
+  (`0x05`/`0x03`). Accepted writes use the same command path as a Modbus slave
+  line: scale/limits, alarm-hold checks, MQTT telemetry and the debugger see
+  them immediately.
+- **Multiple items** per Read Var / Write Var are supported, with one return
+  code per written item.
+- **Not implemented**: SZL/clock/block upload/download and other USER_DATA
+  services answer with an S7 error; symbolic/optimized S7 access is
+  not available — use absolute DB/area addresses. A server line has no bus
+  mirror: every client sees Prism's own map.
+- **Listen conflicts** with another S7 server line or a Modbus TCP slave line
+  are rejected at load time. Any edit inside a line directory triggers a full
+  reload, so the socket is released and the map is rebuilt.
+- A copied client device folder can be reused as a starting point; its
+  `[device.s7]` host/port is ignored because the line owns the endpoint.
 
 ---
 
@@ -594,87 +993,7 @@ exported to OPC UA/MQTT like physical ones.
 
 ---
 
-## 5. Devtools Auto-generation & Downstream Artifacts
-
-Prism provides an automated generator suite in `devtools/` that transparently aggregates modular device directories and decoupled tag files when producing downstream artifacts.
-
-A new project can be scaffolded with `prism-devtools init`
-([`03_tooling/06_DEVTOOLS.md`](../03_tooling/06_DEVTOOLS.md)). An existing
-instance is initialized by `prism init` (or implicitly on first launch), which
-unfolds the skeleton and writes only what is missing. The generators below
-extend a live instance:
-point them at the device directories, and they emit the northbound artifacts
-from the same tags (`config/**` stays the single source of truth).
-
-### 5.1. Target Discovery & Aggregation Semantics
-All generators (`prism-devtools generate mqtt|opc-client|opc-server`) follow universal input discovery rules:
-- **Directory Targets:** Specifying a directory target (e.g. `config/01_southbound/01_modbus`, `config/01_southbound/02_s7comm`, `config/01_southbound/04_virtual_tags`) causes the generator to recursively scan all `*.toml` files within that directory.
-- **Device Folder Grouping:** Files within each device directory (e.g. `io_controller/`) are aggregated into a single unified device entity. Connection settings and tags declared across arbitrary split files (`plc.toml`, `control.toml`, `telemetry.toml`) are merged prior to validation.
-- **Tag Syntax Freedom:** Both `[[device.tag]]` and top-level `[[tag]]` formats are parsed identically.
-- **OPC DA Bridge Integration:** When `config/02_northbound/03_opc_da_bridge` is targeted, `[[groups]]` and `[[groups.tags]]` mappings are automatically parsed into first-class devices and tags for seamless MQTT and OPC UA publication.
-
-### 5.2. Generator Workflows
-
-Each generator is configured declaratively: `devtools/tooling/generators/<name>.toml`
-declares `targets`, `[template]`, `[defaults.*]`, `[[group]]` patterns and
-`[[tag]]` overrides. `prism-devtools` implements all of them
-(`--check`/`--dry-run`/`--force`, a JSON report and a manual-edit drift guard).
-
-Hand-managed files (seeds) are created from the described config only when
-missing and never overwritten. `--apply-hand` applies the described content to
-them: the first adoption keeps a `.bak` next to the file, afterwards it is
-regenerated under the same drift guard as the generated files (manual edits
-stop generation until folded into the generator config or `--force`);
-`--apply-hand --check` performs the same comparison without writing. Without
-the flag a run reports seeds that differ from the described config.
-
-| Generator | Writes (drift-guarded) | Seeds only when missing (`--apply-hand` adopts) |
-|---|---|---|
-| `generate mqtt` | `config/02_northbound/01_mqtt/tags.toml` | `broker.toml`, `channels.toml`/`channels.d/`, `payloads/` |
-| `generate opc-client` | `config/02_northbound/04_opc_client/endpoints.toml` | `defaults.toml` |
-| `generate opc-server` | `config/02_northbound/02_opc_server/nodes.toml` | `server.toml` |
-
-#### MQTT Telemetry & Channels Generator (`prism-devtools generate mqtt`)
-Reads declarative rules from `devtools/tooling/generators/mqtt.toml`:
-```bash
-prism-devtools generate mqtt --root instances/stand-01 --dry-run
-prism-devtools generate mqtt --root instances/stand-01 --check
-prism-devtools generate mqtt --root instances/stand-01 --apply-hand
-```
-- Emits `[[telemetry_group]]`, `[[telemetry_tag]]` (publish rules) and `[[command]]` (write rules) into `config/02_northbound/01_mqtt/tags.toml`.
-- Emits the described channels (`config/02_northbound/01_mqtt/channels.toml` — or, with `[generator].layout = "split"`, one file per channel in `channels.d/<contract>/<id>.toml` plus `channels.d/_meta.toml`: contracts, arbitrary topic paths, per-channel fields) and seeds missing payload templates (`payloads/*.json`: JSON with `{{marker}}` slots — mandatory `namespace`/`name`/`value` in flat forms, optional built-ins like `timestamp`, user fields bound to any tag); `broker.toml` keeps the connection and defaults.
-- Payload/user fields (`[[channel.field]]`): exactly one source — `from_tag` (any tag) or `value` (literal); pre-validated (non-empty names, no reserved/duplicate names).
-- Seeds `broker.toml`/channels (`channels.toml` or `channels.d/`) only when they are missing (never overwritten); payload templates are seed-only. `--apply-hand` applies the described channels/broker to existing files: `.bak` on first adoption, then they are drift-guarded like `tags.toml`; files of the other layout (e.g. the old `channels.toml` after switching to `layout = "split"`) are retired to `<name>.bak`, `--check` reports them as drift until then. `--apply-hand --check` performs the same comparison without writing. Without the flag a run reports hand files that differ from the described config.
-- Performs cross-device tag collision detection and duplicate address verification, checks `data_type` values against the `config::DataType` schema, and warns about rules that reference missing tags/namespaces (`collect_reference_warnings`).
-- Cascades group patterns and individual tag overrides onto aggregated field and virtual points.
-- `--root <dir>` resolves relative `targets`/`output_dir`/`report_path` from the given project root.
-
-#### OPC UA Client Generator (`prism-devtools generate opc-client`)
-Reads input targets, `[template]` (`endpoint_url`, `node_id`, `application_uri`; `{host}` comes from `[device.tcp].ip`) and monitoring defaults from `devtools/tooling/generators/opc_client.toml`:
-```bash
-prism-devtools generate opc-client --root instances/stand-01
-prism-devtools generate opc-client --root instances/stand-01 --apply-hand
-```
-- Generates `config/02_northbound/04_opc_client/endpoints.toml` (one `[[endpoint]]` per device with `[[endpoint.tag]]` entries) — or, with `[generator].layout = "split"`, one file per device in `endpoints.d/<device>.toml` (no `endpoints.toml`) — and seeds `config/02_northbound/04_opc_client/defaults.toml` (security policy, PKI, timeouts) only when missing.
-- `defaults.toml` is described by `[defaults.security]`: any of its keys (`security_policy`, `security_mode`, `pki_dir`, `trust_server_certs`, `max_nodes_per_read`, `session_timeout_ms`, `reconnect_backoff_ms`) is emitted as-is, missing ones get the generator defaults; `--apply-hand` applies them to an existing file (`.bak` on first adoption, then the drift guard).
-- Monitoring fields (`sampling_interval_ms`, `queue_size`, `discard_oldest`) cascade `[defaults.monitoring] -> [[group]] -> [[tag]]`; `unit` is copied from the tag when present.
-
-#### OPC UA Server Address Space Generator (`prism-devtools generate opc-server`)
-Reads node mapping rules from `devtools/tooling/generators/opc_server.toml`:
-```bash
-prism-devtools generate opc-server --root instances/stand-01 --apply-hand
-```
-- Generates `config/02_northbound/02_opc_server/nodes.toml` (`[defaults]` + one `[[node]]` per tag) — or, with `[generator].layout = "split"`, `nodes.toml` keeps only `[defaults]` and each device gets `nodes.d/<device>.toml` — and seeds `server.toml` (bind address, security, exposure flags) from `[defaults.server]` only when missing. The runtime merges `nodes.toml` and every `*.toml` under `nodes.d/` (recursively, sorted; the first entry of a tag wins) into the server exports at load (an explicit `[[server.tag]]` in `server.toml` wins); exports are cross-validated against the device tree by `--check-config` and at server start.
-- `--apply-hand` applies the described `[defaults.server]` to an existing `server.toml` (`.bak` on first adoption, then the drift guard); `[[defaults.server.user]]`/`[[defaults.server.tag]]` arrays are emitted as runtime `[[server.user]]`/`[[server.tag]]`.
-- Tags with `access = "rw"` become `writable = true`; a `[[tag]].writable` override wins over `access`. Write-only (`wo`) tags and tags without `data_type` are skipped with a warning (the runtime rejects such exports). The same monitoring cascade as the client generator applies.
-
-#### Creating a project
-
-`prism-devtools init` creates a new project from the `empty`, `minimal`,
-`standard` or `full` preset and writes the generator configs next to the
-tooling binary; see [`03_tooling/06_DEVTOOLS.md`](06_DEVTOOLS.md).
-
-## 6. Tag History (`config/01_southbound/06_history/history.toml`)
+## 5. Tag History (`config/01_southbound/06_history/history.toml`)
 
 History is an optional in-memory ring buffer per tag. It is not written to
 disk; Rhai scripts (`history(tag, window_ms)`) and ML feature assembly read it.

@@ -13,7 +13,7 @@ separated responsibilities:
 | `config/02_northbound/01_mqtt/broker.toml` | hand | Broker connection and defaults |
 | `config/02_northbound/01_mqtt/channels.toml` (or `channels.d/<contract>/<id>.toml`) | hand | Channels: contracts, arbitrary topic paths, payload template refs, per-channel fields |
 | `config/02_northbound/01_mqtt/payloads/*.json` | hand | JSON payload templates: plain JSON with `{{marker}}` slots |
-| `config/02_northbound/01_mqtt/tags.toml` | generator | Tag rules: `[[telemetry_group]]`, `[[telemetry_tag]]`, `[[command]]` |
+| `config/02_northbound/01_mqtt/tags.toml` | hand | Tag rules: `[[telemetry_group]]`, `[[telemetry_tag]]`, `[[command]]` |
 
 The model is split in two:
 
@@ -42,23 +42,17 @@ The model is split in two:
 | `control.clear_alarms` | in | clear all alarms |
 | `control.reload` | in | config reload |
 | `control.plugin_confirm` | in | WASM plugin hot-reload confirmation |
-| `sql.get` | in | SCADA state request (state bridge, doc `07` §8) |
+| `sql.get` | in | SCADA state request (state bridge, §7) |
 | `sql.read` | out | state DB read request (forwarded from `sql.get`) |
 | `sql.write` | out | state capture: every applied command, plus mirrored telemetry |
 | `sql.data` | in | rows answered by the state DB (forwarded to `ack`) |
 
-The generator (`prism-devtools generate mqtt`) creates
-`tags.toml` from your device configuration and emits the described channels
-and seeds missing `payloads/*.json`; hand-managed files
-(`broker.toml`, the channel files, payloads) are synchronized with
-`generate mqtt --apply-hand` and drift-guarded like every generated file.
-Two layouts are supported (`layout` in `generators/mqtt.toml`):
-`single` — one `channels.toml`; `split` — one file per channel in
-`channels.d/<contract>/<id>.toml` plus `channels.d/_meta.toml` (the schema
-header); a dotted contract nests (`channels.d/control/alarm_ack/<id>.toml`).
+The channel files can use one of two layouts: `single` — one `channels.toml`;
+`split` — one file per channel in `channels.d/<contract>/<id>.toml` plus
+`channels.d/_meta.toml` (the schema header); a dotted contract nests
+(`channels.d/control/alarm_ack/<id>.toml`).
 The loader merges every `*.toml` under `config/02_northbound/01_mqtt/`, so both
-layouts are equivalent at runtime; on a layout switch the files of the old
-layout are retired to `<name>.bak` by `--apply-hand`.
+layouts are equivalent at runtime.
 
 Two concepts are configured separately:
 
@@ -94,7 +88,7 @@ inflight          = 100
 | `port` | 1883 | TCP port (`8883` for MQTTS) |
 | `client_id` | auto | MQTT Client ID |
 | `username` | – | Broker user name (optional) |
-| `password` / `password_env` | – | Password: inline value or the name of an environment variable; set exactly one, and only together with `username` |
+| `password` / `password_env` | – | Password: inline value or the name of an environment variable; set exactly one, only together with `username`, and at least 12 bytes |
 | `keep_alive_sec` | 60 | Keep-alive interval |
 | `clean_session` | true | Clean session (MQTT 3.1.1) / Clean Start (MQTT 5) |
 | `inflight` | 100 | Maximum in-flight messages |
@@ -118,9 +112,10 @@ broker reachable over the wire:
 - **Credentials.** `username` requires exactly one password source:
   `password_env` (recommended — the secret stays out of TOML) or the inline
   `password`. The pairing is validated at load: `--check-config` fails on a
-  missing or empty environment variable, and credentials without TLS raise a
-  startup warning. At runtime a broker misconfiguration never crashes the
-  core: the MQTT transport stays disabled and the reason is logged explicitly
+  missing or empty environment variable, on a password shorter than 12 bytes,
+  and credentials without TLS raise a startup warning. At runtime a broker
+  misconfiguration never crashes the core: the MQTT transport stays disabled
+  and the reason is logged explicitly
   (`[Main] Cannot load MQTT config, using defaults: …`).
 - Relative TLS paths are used as given, i.e. relative to the working
   directory of `prism.exe` (the instance root in the standard layout).
@@ -164,10 +159,9 @@ any file in the MQTT config directory.
 
 Every topic belongs to a channel: a contract, a topic template and a payload
 template. Channels are listed in `channels.toml` — or, with the split layout
-(`layout = "split"` in the generator config), one channel per file in
-`channels.d/<contract>/<id>.toml` next to `channels.d/_meta.toml`
-(`schema_version`/`contract_id`); a dotted contract nests
-(`channels.d/control/alarm_ack/<id>.toml`). The loader merges both layouts:
+one channel per file in `channels.d/<contract>/<id>.toml` next to
+`channels.d/_meta.toml` (`schema_version`/`contract_id`); a dotted contract
+nests (`channels.d/control/alarm_ack/<id>.toml`). The loader merges both layouts:
 
 ```toml
 schema_version = 4
@@ -274,8 +268,10 @@ as an empty segment (a load-time warning), so use this map:
 | `sql.read` / `sql.write` | out | none (flat topics) |
 
 Incoming subscriptions are derived from the channel topics (every `{...}`
-becomes a `+` wildcard), so an edited channel file re-subscribes on hot
-reload (`r` in the console, `prism/command/reload`) or on restart.
+becomes a `+` wildcard), so an edited MQTT file reconnects only the MQTT
+client on apply (`a` in the console); pollers, compute, scripts and alarms keep
+running. A full reload (`r` in the console, `prism/command/reload`) rebuilds
+everything.
 
 **The shape of a topic selects its payload envelope:**
 
@@ -394,8 +390,7 @@ enabled         = true
 Resolution cascade: `[defaults.telemetry]` → first matching
 `[[telemetry_group]]` → exact `[[telemetry_tag]]`; each later stage wins. A
 writable setpoint tag (value editor in the SCADA) should get `mode =
-"on_change"` as a per-tag override so it leaves the periodic snapshot — the
-generator emits such an override for command tags by default.
+"on_change"` as a per-tag override so it leaves the periodic snapshot.
 
 ### Per-Tag Telemetry Overrides (`[[telemetry_tag]]`)
 
@@ -622,9 +617,7 @@ Exactly one of `value` or `from_tag` is required per entry.
 References are cross-validated by `--check-config` (and at start): a `for`
 pattern must match at least one configured tag (an exact id must exist) and
 `from_tag` must resolve — a dead field is an error (`[[channel.field]] …
-refers to missing tag …`), since it would silently do nothing. The generator
-additionally warns about dead references at generation time, and
-`prism-devtools trim mqtt` removes the dead blocks.
+refers to missing tag …`), since it would silently do nothing.
 
 `from_tag` reads the source tag at publish time: numbers and bools from the
 registry, text from the store (`last_raw_value`) for `data_type = "string"`
@@ -657,64 +650,7 @@ fields that must refresh on their own timer.
 
 ---
 
-## 7. Declarative Generator Tooling
-
-The generator turns the description in `devtools/tooling/generators/mqtt.toml` into
-instance config: tag rules (`tags.toml`), channels (`channels.toml`: contracts,
-topics, fields) and payload templates (`payloads/*.json`); `broker.toml` keeps
-the connection and defaults.
-
-```bash
-# Configuration generator (checks produce no writes):
-prism-devtools generate mqtt --root .
-prism-devtools generate mqtt --root . --dry-run           # preview
-prism-devtools generate mqtt --root . --check             # report drift, exit 1
-prism-devtools generate mqtt --root . --apply-hand        # apply channels/payloads/broker
-prism-devtools generate mqtt --root . --apply-hand --check # gate for both
-```
-
-- Reads `devtools/tooling/generators/mqtt.toml` and scans the configured targets
-  (`config/01_southbound/01_modbus/`, `config/01_southbound/02_s7comm/`, `config/01_southbound/04_virtual_tags/`).
-- Pre-validates tag naming collisions, duplicate Modbus addresses, and access
-  modes; aborts on errors. Declared fields (`[[channel.field]]`) are
-  pre-validated too: exactly one of `value`/`from_tag`, non-empty names; dead
-  references (`from_tag`, glob `for`) are warnings.
-- Emits `config/02_northbound/01_mqtt/tags.toml` with `[[telemetry_group]]`,
-  `[[telemetry_tag]]`, and `[[command]]` rules. Writable tags (`access =
-  "rw"`/"wo") and scratch-pad virtual tags get `[[command]]` entries. A
-  writable tag also gets a per-tag `[[telemetry_tag]]` override with `mode =
-  "on_change"` unless the config explicitly sets another mode (an explicit
-  non-`on_change` mode warns: the SCADA value editor is reset while typing);
-  this keeps setpoints out of the periodic batch snapshot.
-- **Creates the described channels**: the channel files are written from the
-  `[[channel]]`/`[[channel.field]]` entries (contracts, topics, payload refs):
-  one `channels.toml` with `layout = "single"` (default) or
-  `channels.d/_meta.toml` + one file per channel
-  (`channels.d/<contract>/<id>.toml`, dotted contracts nest) with
-  `layout = "split"`; the loader merges
-  every `*.toml` under `config/02_northbound/01_mqtt/`, so both are equivalent at runtime. The
-  generator also **seeds missing payload templates** in `payloads/*.json`
-  (plain JSON with `{{marker}}` slots, mandatory `namespace`/`name`/`value` in
-  flat forms, optional built-ins filled by the program, user fields bound to
-  any program tag — see section 6). An existing `topics.toml` is reported as
-  unused.
-- Default behaviour keeps hand files safe: `broker.toml` and the channel files
-  (`channels.toml` or `channels.d/**`) are seeded only when missing and are
-  never overwritten (a run reports when they differ from the described
-  config); payload templates are seed-only (no drift guard — they are authored
-  artefacts). `--apply-hand` applies the described channels/broker to the hand
-  files: the first adoption keeps a `.bak` next to the file, and from then on
-  they are regenerated under the same drift guard as `tags.toml` (manual edits
-  stop generation until folded into the generator config or `--force`). On a
-  `layout` switch the files of the old layout are retired to `<name>.bak`
-  (`--check` reports them as drift until then).
-- Writes a validation and inventory report to `data/mqtt_generator_report.json`;
-  the manifest `data/.prism-devtools.manifest.json` tracks generated/adopted
-  files (`tags.toml`, and `broker.toml`/`channels.toml` after adoption).
-
----
-
-## 8. SCADA State Bridge (`sql/*` contract)
+## 7. SCADA State Bridge (`sql/*` contract)
 
 Some SCADA frontends keep their widget state (table cells, switch positions,
 setpoints) in a database and restore it after a restart. Prism plays the server
@@ -724,7 +660,7 @@ MQTT (a reference pair for the oil-fuel stand lives in
 `readme.MD`).
 
 The transport is described by four regular channels — declare them in
-`devtools/tooling/generators/mqtt.toml` like any other binding:
+`channels.toml` (or `channels.d/`) like any other binding:
 
 | Contract | Direction | Default topic | Payload |
 |---|---|---|---|
@@ -879,7 +815,7 @@ not treat its own cached button as confirmed state. The live-value row of a
 non-retentive tag is omitted while the tag is uninitialized or `Bad`, so a
 missing row means "not confirmed yet", not "false".
 
-## 9. Eclipse Sparkplug B Northbound (`[sparkplug]`)
+## 8. Eclipse Sparkplug B Northbound (`[sparkplug]`)
 
 For foreign SCADA/IIoT stacks (Ignition, HiveMQ, EMQX, AWS IoT) Prism can
 publish the same tag values as an Eclipse Sparkplug B edge node. The contract is

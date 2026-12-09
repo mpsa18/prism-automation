@@ -168,7 +168,71 @@ sudo firewall-cmd --reload
 
 ---
 
-## 7. Troubleshooting
+## 7. Updates and Rollback
+
+Use the packaged `deploy/linux/prism-update.sh` helper (POSIX `bash`) instead of
+replacing `prism` by hand. It keeps `config/`, `data/` and `licensing/` in
+place, validates the existing tree with the **new** binary before stopping the
+service, and restores the previous binary/config automatically if the service
+does not start.
+
+```bash
+# 1. Verify the artifact against the published checksum
+sha256sum /tmp/prism-<new-version>
+
+# 2. Update (service stops and starts automatically)
+sudo /opt/prism/deploy/linux/prism-update.sh \
+    --instance /opt/prism \
+    --binary /tmp/prism-<new-version> \
+    --sha256 <hash-from-SHA256SUMS>
+
+# 3. Dry run: checks the artifact and prints the planned backup, changes nothing
+sudo /opt/prism/deploy/linux/prism-update.sh \
+    --instance /opt/prism --binary /tmp/prism-<new-version> --dry-run
+
+# 4. Roll back to a backup made by the script
+sudo /opt/prism/deploy/linux/prism-update.sh \
+    --instance /opt/prism \
+    --rollback /opt/prism/backup/update-YYYYMMDD-HHMMSS
+```
+
+What the update does:
+
+1. checks the new binary's SHA-256 (when `--sha256` is given);
+2. backs up the binary, `config/`, `licensing/` and `.build.json` to
+   `/opt/prism/backup/update-YYYYMMDD-HHMMSS/`;
+3. runs `prism.new --check-config` **before any downtime**; a rejected
+   configuration aborts the update and leaves the running instance untouched;
+4. stops the service, keeps the old binary as `/opt/prism/prism.prev`, installs
+   the new one and starts the service;
+5. rolls back automatically if the service fails to start;
+6. polls `http://127.0.0.1:9090/health` for 10 s and prints a warning if the
+   endpoint does not answer (the update is not reverted on a health timeout —
+   check the log and the endpoint manually).
+
+Override the unit name or the health URL with `PRISM_SERVICE` and
+`PRISM_HEALTH_URL`. Add `--no-service` to swap the binary without calling
+`systemctl` (bench/CI); start the core yourself afterwards.
+
+> If the core binds privileged ports, re-apply
+> `sudo setcap 'cap_net_bind_service=+ep' /opt/prism/prism` after the update
+> (see Section 3).
+>
+> There is no automatic configuration schema migration yet: the pre-flight
+> `--check-config` rejects a tree the new binary cannot load, and the rollback
+> restores the configuration backup together with the binary. Read the release
+> upgrade notes before updating.
+
+On Windows, stop the service (`prism service stop`), replace `prism.exe` with
+the new signed binary keeping `config/`, `data/` and `licensing/`, run
+`prism --check-config` and start the service again.
+
+For a diagnostic bundle after an update, run
+`./prism --support-bundle /tmp/prism-support` (Section 8).
+
+---
+
+## 8. Troubleshooting
 
 | Symptom | Diagnosis |
 | :--- | :--- |
@@ -176,3 +240,6 @@ sudo firewall-cmd --reload
 | Service starts, then restarts continuously | Run `./prism --check-config`; inspect logs with `journalctl -u prism -n 100` |
 | Serial port permission denied (foreground mode) | User is not in `dialout`/`uucp` group (Section 2) |
 | Ports below 1024 refuse to bind | Apply `setcap` (Section 3) |
+| Device stays offline although the port/socket opened | `Online` is published after the first successful read, not after `connect()`. Check the log for `waiting for the first read`, the first read error and reconnect attempts |
+| Update aborted before stopping the service | The new binary rejected the configuration; see `/opt/prism/backup/update-*/check-config-new.txt`. The running instance was not touched |
+| Need to send diagnostics to support | Run `./prism --support-bundle /tmp/prism-support` (read-only, works while running); secrets are redacted, the license key is not included. Review logs before sending outside the organisation |

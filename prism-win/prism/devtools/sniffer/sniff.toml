@@ -31,6 +31,73 @@ record_dir = "log"
 # Markers are not configured here: pass --marker-file <path> on the CLI.
 # External automation appends one line per step; prism-sniff watches it.
 
+# ── Observed tags ───────────────────────────────────────────────────────────
+# Decoded read responses and write requests become tags for prism-dbg.
+# `auto` uses the instance config/** for real device.tag ids and engineering
+# values; other addresses stay available as sniff_<source>.<unit>.<area>.<addr>.
+[tags]
+map       = "auto"     # auto | synthetic | off
+stale_ms  = 5000       # after this age a tag is shown as uncertain
+forget_ms = 600000     # after this age the tag disappears from the list
+max       = 4096       # oldest entries are evicted beyond this limit
+prefix    = "sniff"
+
+# ── Field rules for frames without a decoder ────────────────────────────────
+# A rule matches a raw event (CRC-probed, raw or text) and turns byte ranges
+# into synthetic tags: sniff_<source>.<rule>.<field>. `order` uses the same
+# labels as the debugger's byte-order preview; prism-dbg can preview the real
+# frame bytes and commit `order` here with b / Enter (reload without restart).
+#[[frame_rule]]
+#name = "unknown-bus"
+#protocol = "crc"      # any | crc | crc-ccitt-false | raw | text | <name>*
+#prefix = "02 10"      # optional first bytes
+#len_min = 6
+#len_max = 64
+#
+#  [[frame_rule.field]]
+#  name = "measure"
+#  at = 3                # byte offset inside the frame
+#  type = "f32"          # u8 | i8 | u16 | i16 | u32 | i32 | f32
+#  order = "abcd"        # ab|ba (16-bit), abcd|cdab|badc|dcba (32-bit)
+#  scale = 1.0
+#  bias = 0.0
+#  #mask = 0x0F          # optional bitfield: (raw & mask) >> shift, then scale
+#  #shift = 4
+#  #data_type = "real"
+
+# ── Read-only Control API for prism-dbg ─────────────────────────────────────
+# prism-dbg reads this section from the standard devtools/sniffer/sniff.toml
+# and connects automatically; `prism-dbg --sniff <file>` is explicit.
+# A non-loopback listen requires a token of at least 16 bytes.
+#[control]
+#listen = "127.0.0.1:7300"
+#token  = "replace-with-a-long-random-string"
+
+# ── Prism traffic mirror (recommended when Prism already owns the port) ──────
+# Prism can copy the raw traffic of every Modbus TCP/RTU/ASCII connection it
+# already owns. The sniffer never opens a device port here: it subscribes to
+# Prism's read-only mirror and decodes the same timed chunks. Enable it in
+# prism.toml:
+#
+#   [mirror]
+#   enabled = true
+#   listen = "127.0.0.1:7301"
+#   token = "replace-with-a-long-random-string"   # required outside loopback
+#
+# Mirroring is off by default and never affects polling: no subscriber, a slow
+# subscriber or a mirror bind error only drops copies, not device traffic.
+#[[source]]
+#name = "prism-mirror"
+#kind = "prism"
+#address = "127.0.0.1:7301"
+#token = "replace-with-a-long-random-string"   # same as [mirror] token
+#protocol = "auto"      # auto follows each stream; raw forces hex only
+#device = "energy_meter" # optional: prefer one configured device's tags
+#idle_ms = "auto"       # RS-485 records use the real line-speed gap
+#crc = "auto"          # probe CRC-16 for unknown binary framing (see below)
+#reconnect_ms = 2000
+#connect_timeout_ms = 3000
+
 # ── Passive serial tap ──────────────────────────────────────────────────────
 # A dedicated RS-485 listen-only adapter on the same bus. The sniffer opens
 # this port read-only and never writes a byte. EDIT `port` to your tap adapter.
@@ -40,6 +107,8 @@ kind = "serial"
 mode = "tap"
 protocol = "auto"     # auto | modbus-rtu | modbus-ascii | raw
 port = "COM4"
+# Optional: the configured device this bus carries, for real tag ids.
+#device = "energy_meter"
 baud = 9600
 data_bits = 8
 parity = "none"       # none | even | odd
@@ -47,6 +116,13 @@ stop_bits = 1
 flow = "none"         # none | software | hardware
 idle_ms = "auto"       # "auto" derives the gap from baud (~2 ms at 19200) and adapts;
                         # a number (e.g. 20) pins a fixed gap in milliseconds
+# ── Framing / auto CRC ──────────────────────────────────────────────────────
+# Modbus RTU is always split by its CRC and reports t1.5/t3.5 anomalies.
+# For an unknown binary protocol, `crc` probes for a valid trailer at a real
+# frame boundary (never mid-frame) and prints `crc=<variant>` events instead of
+# raw hex. Names include their wire byte order: modbus (LE), ccitt-false (BE),
+# xmodem (BE), x25 (LE), crc8, lrc, xor. `auto` tries the CRC-16 family only.
+#crc = "auto"          # off (default) | auto | modbus | ccitt | xmodem | x25 | crc8 | lrc | xor
 
 # ── TCP inline proxy (Modbus TCP / S7comm / OPC UA / MQTT) ──────────────────
 # Transparent byte-for-byte relay. Point Prism at `listen`; the sniffer

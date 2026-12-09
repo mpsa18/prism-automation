@@ -13,7 +13,7 @@ overrides.
 prism-sim [--config <file|dir>] [--instance <name>] [--headless|--tui]
                                                 # terminal: panel; otherwise serve
 prism-sim [--config <file|dir>] check [--report <file.json>]
-prism-sim [--config <file|dir>] run [--duration <sec>] [--trace <sel>] [--trace-period <sec>]
+prism-sim [--config <file|dir>] run [--duration <sec>] [--trace <sel>] [--trace-period <sec>] [--hide-console]
 prism-sim [--config <file|dir>] tui
 prism-sim init [--root <dir>] [--force]
 ```
@@ -22,13 +22,16 @@ prism-sim init [--root <dir>] [--force]
 |---|---|
 | none | With a terminal on stdin **and** stdout: the interactive panel. Without a terminal (service, CI, redirected output): serves headlessly with tracing off. |
 | `check` | Validates the resolved plan, prints devices, tags and problems. Exit `1` on errors. `--report` writes a JSON report. |
-| `run` | Serves without the panel and prints a CSV trace. `--trace` is `outputs` (default), `all`, `none` or a comma-separated tag list; `--trace-period` is in simulated seconds. |
+| `run` | Serves without the panel and prints a CSV trace. `--trace` is `outputs` (default), `all`, `none` or a comma-separated tag list; `--trace-period` is in simulated seconds. `--hide-console` hides the Windows console window for a background bench. |
 | `tui` | The interactive panel; requires a terminal (exit `2` otherwise). |
 | `init` | Writes only `devtools/simulator/sim.toml`; never touches `config/**`. Starts with `all_tags = true`. `--force` overwrites an existing file. |
 
 Explicit mode flags override the terminal heuristic: `--headless` serves
 without the panel (the mode to use from `spawn_managed`/`sim_start`),
-`--tui` forces the panel and exits `2` without a terminal. `--instance <name>`
+`--tui` forces the panel and exits `2` without a terminal. `--hide-console`
+only applies to `run`/headless: the panel must stay visible. The core spawns
+managed simulators with `CREATE_NO_WINDOW` on Windows, so `sim_start` does not
+open a console window on its own. `--instance <name>`
 overrides `[sim].name` for the running process (presence, reports, `stats`,
 TUI title) without editing the bench file.
 
@@ -61,8 +64,8 @@ Exit codes: `0` success, `1` `check` findings, `2` usage or internal error.
 > `QUALITY` or `AGE` column: the simulator *is* the source of the process
 > image, so those cells would only ever repeat a fabricated value. The
 > selected-tag line adds the config description, active override, producer and
-> consumers. A narrow terminal hides the passport/behaviour columns and the
-> reload banner — exactly the information needed while simulating a stand.
+> consumers. On a narrow terminal every visible column shares the shrink; the
+> least important ones are dropped and the tag/value columns stay readable.
 
 ## Two sides of the same panel
 
@@ -73,30 +76,42 @@ title/status line, live table with colours, selected-tag detail line, status
 and key hints, plus a `dtasm:` line with every digital twin (model, simulated
 time, status, input/output counts).
 
-The simulator panel is the mirror of `prism-dbg` from the **field side**:
+The simulator panel shows two views of the same process image:
 
-- **FIELD** (title line) — values the PLC/core will read, with the declared
-  register/NodeId, producer (`out:`), consumers (`in:`), generator and the
-  declared behaviour (`sensor`, `temperature`, `process on …`);
-- **TOP** — the same tags as northbound protocols see them (Modbus/OPC UA
-  address and served endpoint in the note; the core debugger shows the
-  northbound view side by side).
+- **FIELD** — everything the simulated device computes: physics, generators,
+  virtual tags and overrides, with producer (`out:`), consumers (`in:`),
+  generator and behaviour (`sensor`, `temperature`, `process on …`) notes;
+- **TOP** — only the tags the simulator actually exposes through its started
+  protocol servers (the Modbus register maps and OPC UA nodes), i.e. the device
+  interface the SUT reads as a client. This is **not** Prism's northbound
+  (MQTT/OPC UA server): that side belongs to `prism-dbg`.
 
 The panel keys are: `↑/↓` move, `Space` mark/unmark, `a` mark all visible,
-`A` clear marks, `v` field/top, `Enter` action menu, `s` set, `f` force,
-`x` freeze, `r` release, `R` release all, `p` pause, `y`/`n` hot-reload,
-`/` filter.
+`A` clear marks, `o` show only marked, `v` field/top, `Enter` action menu,
+`s` set, `f` force, `x` freeze, `r` release, `R` release all, `p` pause,
+`y`/`n` hot-reload, `/` filter, `Ctrl+wheel` terminal zoom. The bottom legend
+groups the keys as `navigation:`, `actions:`, `write:` and `run:`; labels end
+with a colon and the keys share a tab stop, with wrapped lines indented to the
+same column.
 
-`Space` marks tags; actions then apply to every marked tag, or to the selected
-row when nothing is marked. Marks survive filtering and row rebuilds. The
-detail line shows the marked count.
+`Space` marks tags; actions apply to every marked tag, or to the selected row
+when nothing is marked. Marks survive filtering and row rebuilds. The detail
+line shows the marked count.
+
+`o` hides everything except the marked tags (the marker line shows
+`only N marked`). The view is a snapshot: releasing marks with `Space` or
+clearing them with `A` does not hide the rows, and only `Esc` restores every
+tag. Pressing `o` again while the view is active adds newly marked tags to the
+existing set; after `Esc` the marks are kept, so the view can be reopened and
+extended with more tags.
 
 `Enter` opens the action menu. The menu is compact
 (`1 Set · 2 Force · 3 Freeze · 4 Release · 5 Restore`): digits pick and apply
 an action immediately, `↑/↓` + `Enter` does the same. The line under it
-explains the highlighted action. Both the menu and the key hint wrap on narrow
-terminals, and the layout reserves their lines, so the last key never
-disappears. `Set` and `Force` ask for one number and apply it to every target;
+explains the highlighted action. The menu, the selected-tag detail, the status
+line and the key hint wrap on narrow terminals, and the layout reserves their
+rows, so the last key never disappears and the tag table gives up exactly the
+extra lines. `Set` and `Force` ask for one number and apply it to every target;
 the other actions apply at once. Without the menu, `s` / `f` open the same
 prompts directly.
 
@@ -123,6 +138,7 @@ tick_ms  = 50            # scan period
 speed    = 1.0           # 1.0 = real time, 1000 = a day in ~86 s
 seed     = 1             # deterministic sensor noise
 all_tags = true          # false + tags = [...] simulates only that subset
+hide_console = false     # run: hide the Windows console window for a background bench
 
 [control]                # Control API endpoint for prism-dbg
 listen  = "127.0.0.1:7100"
@@ -149,6 +165,10 @@ ambient = 20.0
 support `input_delay`, a sensor chain (`[objects.sensor]`: delay, lag, drift,
 noise, quantization, min/max) and input/load disturbances.
 
+`[sim].hide_console = true` is the persistent form of `--hide-console`: the
+headless simulation keeps running with no visible console window. It is
+ignored by `tui`/`check`/`init`, which need the terminal/produced output.
+
 ### Derived from `config/**`
 
 Register maps, the tag universe, declared types, initial values and device
@@ -172,6 +192,11 @@ addresses are re-read from `config/**` on every start:
   SUT accepted the value; use `prism-dbg` or the SCADA to exercise the core.
   The simulator also does not apply the core's `min`/`max` write limits to
   virtual tags: those are validated by the SUT write path.
+- tags of a Modbus device without a `[[device]]` connection block (a slave
+  line served by the core itself, not by the bench) stay out of the image.
+  Otherwise they would look like free `aux` constants and accept `set` writes
+  that can never reach the field. The register map is still derived for
+  tooling and `check` keeps the `no [[device]] connection block` warning.
 
 Bench overrides are explicit and never edit the project config:
 
@@ -379,12 +404,11 @@ before the run ends, the change is dropped with a note.
 The Prism core has its own watcher and the same confirm/reject model; its
 reload scopes are described in [`04_logic/01_RHAI.md`](../04_logic/01_RHAI.md).
 
-## Digital twins: Siemens dtasm modules
+## Digital twins: dtasm modules
 
 `prism-sim` can host external **dtasm** (Digital Twin Assembly) modules instead
 of the built-in first-order models. dtasm is a Wasm ABI for executable numerical
-simulators (not an S7/PLC protocol); the runtime lives in
-`testbench/dtasm-host`.
+simulators (not an S7/PLC protocol).
 
 ```toml
 [[dtasm]]
@@ -417,7 +441,7 @@ snapshot them, `prism-dbg` can force/freeze them, and alarms can bind to them.
 For a **continuous** report add `interval_ms` to the `[[report]]` of the core
 (see `05_wasm/04_REPORTS.md`); for an operator-triggered report keep `button_tag`.
 
-Create the module with the upstream [`siemens/dtasm`](https://github.com/siemens/dtasm)
+Create the module with the upstream [`dtasm`](https://github.com/siemens/dtasm)
 Rust/C++ templates (`dpend_rs`, `add_rs`) and put the resulting `.wasm` under
 `instances/<name>/plugins/`.
 
