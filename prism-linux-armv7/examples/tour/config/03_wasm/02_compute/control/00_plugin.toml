@@ -1,0 +1,35 @@
+# =============================================================================
+# 03_wasm/02_compute/control/00_plugin.toml — shared prism-adrc declaration
+#
+# The tour has exactly one ADRC control loop (the heater). prism-adrc runs one
+# compute block without a plugin license (free tier); a second [[block]] would
+# be skipped by the host. A paid license adds more blocks:
+#   licensing/wasm_licenses/prism-adrc.license.key
+# The free tier is enforced by the host from the artifact ABI, not by config.
+#
+# One block = one loop. The loop itself is in 10_heat.toml; both files are
+# merged in file-name order, so [[plugin]] is declared only once here.
+#
+# Artifact: plugins/prism-adrc/compute_plugin_adrc.wasm (path relative to the
+# config/ directory). Rebuild and sign:
+#   cargo build --manifest-path crates/compute-plugin-adrc/Cargo.toml \
+#     --target wasm32-wasip2 --release --target-dir target
+#   keygen plugin-sign examples/tour/plugins/prism-adrc/compute_plugin_adrc.wasm \
+#     --kind compute
+# =============================================================================
+
+[defaults]
+enabled      = true
+error_policy = "log_and_hold"
+
+[[plugin]]
+id = "prism-adrc"
+path = "../plugins/prism-adrc/compute_plugin_adrc.wasm"
+require_signature = true
+trusted_keys = ["f6d44247eb895ae518a247622b085fed2d15c0bb972ccf1085fbd90cd90405fd"]
+
+max_memory_mb = 64
+confirm_timeout_secs = 120
+auto_rollback = true
+auto_rollback_after = 3
+enabled = true

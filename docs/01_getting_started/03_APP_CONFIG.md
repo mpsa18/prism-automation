@@ -37,6 +37,12 @@ history_path         = "../data/alarms.csv"
 max_size_mb          = 4
 max_files            = 4
 
+[retain]
+enabled              = true
+path                 = "../data/retain.json"  # relative to config/
+save_interval_ms     = 2000                  # 0 = only on a graceful shutdown
+# default            = true                  # global fallback (absent: virtual true, physical false)
+
 [debug]
 # Enabled for the bench (../03_tooling/03_DEBUGGER.md): prism-dbg discovers
 # the endpoint and connects without flags. Keep false in production.
@@ -63,6 +69,7 @@ without restarting the process:
 |---|---|
 | `[service_tags]` | `enabled`, `update_ms` and `allow` are applied; the `system.*` device is rebuilt with the new command set |
 | `[alarms]` | `history_path`, `max_size_mb` and `max_files` are applied; an empty path disables the CSV journal |
+| `[retain]` | the tag plan and the snapshot writer are rebuilt; the file itself is read only at process start, a full reload carries live state in memory |
 | `[logging]`, `[debug]` listener/token, `[license]`, `[inventory]`, `[system]` | the startup values stay; the plan warns that these need a restart |
 
 `[debug]` write paths that are resolved per request (`stub_mode`,
@@ -77,7 +84,7 @@ startup, so treat them as restart-only too.
 - `instance_name`: String identifier of the gateway instance reported in telemetry and logs.
 - `hide_console`: When `true`, a double-clicked instance runs as a background process: the console window is hidden at startup, and once the license check succeeds the process detaches from the console (`FreeConsole`), so a Windows Terminal tab closes too. A terminal/shell launch keeps its console so logs stay visible; `--hide-console` forces hiding even then. Stdout logging is independent: `stdout = true` does not keep the window alive. The license wizard and demo countdown always keep or restore a visible console.
 - `console_title`: Console window title and the startup banner (`=== <title> ===`). Default `Prism Gateway`; empty falls back to the default.
-- `console_hide_delay_secs`: Delay before a double-clicked instance detaches its console (applies only when `hide_console` is on and the console belongs to Prism). Set it to the time a companion UI needs to start and show its own window, e.g. `15`. `--hide-console` ignores the delay and hides immediately.
+- `console_hide_delay_secs`: Delay before a double-clicked instance detaches its console (applies only when `hide_console` is on and the console belongs to Prism). Set it to the time a companion UI needs to start and show its own window, e.g. `15`. `--hide-console` ignores the delay and hides immediately. A normal runtime shutdown closes the console immediately; waiting for Enter after exit applies only to one-shot reports and startup errors.
 - `require_signed_release`: When `true`, startup fails unless `release.manifest.json` exists and verifies (signature + every listed file hash). When `false`, a missing manifest is allowed but a present manifest is still verified. A present manifest's version must not be lower than the version recorded in `data/release.state.json`; use `--allow-downgrade` for an explicit rollback (it resets the recorded floor). Trust anchor: the key embedded at build time with `PRISM_RELEASE_PUBLIC_KEY_EMBED` wins; otherwise `PRISM_RELEASE_PUBLIC_KEY`, then `release.pub` next to the manifest.
 
 ### `[logging]`
@@ -134,6 +141,53 @@ in `licensing/wasm_licenses/`; see `06_operations/01_LICENSING.md` §3.5.
 - `max_files`: How many rotated copies are kept (`0` drops the old file on rotation).
 
 The in-memory history served to clients (alarms API, MQTT state sync) keeps the last 200 transitions; the CSV is the durable journal read by the `prism-dbg` HISTORY screen.
+
+### `[retain]`
+Optional persistence of selected tag values across process restarts. This is
+not a historian and not a command replay: the saved value is restored into the
+registry/store (visible to scripts, MQTT, OPC UA and the debugger), but nothing
+is written to the field. A saved `Good` value of a physical tag becomes
+`Uncertain` until the first good poll; a virtual tag keeps the operator's
+intended state as `Good`. A saved `Uncertain`/`Bad` quality is preserved.
+
+- `enabled` (default `false`): start the snapshot writer. Nothing is read or
+  written when the section is absent.
+- `path`: Snapshot file, resolved from the `config/` directory (the standard
+  layout uses `../data/retain.json`). The file is versioned JSON with a
+  checksum; the previous copy is kept as `<name>.bak`, and every write is an
+  atomic temp + fsync + rename replacement.
+- `save_interval_ms`: Periodic save period (`0` saves only on a graceful
+  shutdown). An unchanged value set is not written again. A power loss can
+  lose at most the last interval; the graceful-shutdown save happens after the
+  pollers stop.
+- `default`: Global fallback for the `retentive` policy when neither the tag
+  nor the device sets it. Absent keeps the protocol default: virtual/UI tags
+  are retained, physical writable commands are field-truth and are not.
+
+Selection is layered: `[[device.tag]].retentive` (or `[defaults.tag]
+retentive`) wins over `[[device]].retentive`, which wins over `[retain]
+default`, which wins over the protocol default. `system.*` service tags are
+never retained. Computed virtual tags (`expression`/`script_func`) are derived
+state and are skipped: the evaluator recomputes them on the first tick, so a
+saved expression result would only be a stale value. Scratch-pad virtual tags
+(no evaluator) are retained. Strings are persisted via the raw text; numeric
+values are ignored while `NaN`.
+
+A full reload does not re-read the file: the live registry state is carried in
+memory and the new generation starts a fresh writer with the rebuilt plan. The
+file is read once per process start; a copy from another instance
+(`system.instance_name`) or a corrupt/bad-checksum file is ignored. Editing the
+`retentive` flags (or this section) therefore takes effect on the full reload
+that rebuilds the plan; a granular device edit keeps the current plan.
+
+Not persisted here: WASM block internals (PID integrators, ADRC observers,
+counters), alarm acknowledgement state and sample history. Restoring a
+physical command into the field is project logic (`on_init`/
+`on_device_online`), not a property of this file.
+
+To reset the retained state, stop Prism and delete the snapshot and its
+backup (`data/retain.json`, `data/retain.json.bak`); the next start uses
+`initial_value`/`Uninitialized` again.
 
 ### `[debug]`
 - `enabled`: Global switch for the engineering debug channel. Must be `false` in production.

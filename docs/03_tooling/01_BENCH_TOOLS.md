@@ -23,8 +23,9 @@ and can run in a service or CI.
 All four tools — and the core `prism` binary — keep their console window open
 when started by double-clicking the `.exe` in Explorer. After a one-shot report
 or an early error the window waits for Enter instead of closing, so the message
-stays readable. In a shell, an IDE task or a service the console is shared or
-absent, and no pause is inserted.
+stays readable. A normal interactive exit (`q`, Ctrl+C, closing the panel) and
+a normal core shutdown close the window immediately. In a shell, an IDE task or
+a service the console is shared or absent, and no pause is inserted.
 
 ## What ships and where it lives
 

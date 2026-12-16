@@ -9,6 +9,7 @@
 #   input  0      temperature, raw 0..1000, scale 0.1 -> 0.0..100.0 °C
 #   input  1      pressure,    raw 0..1000, scale 0.01 -> 0.0..10.0 bar
 #   coil   0      pump_run, 1 = running
+#   coil   1      heater, 1 = heater on (software PWM from the ADRC loop)
 #   holding 10    setpoint, raw 0..1000, scale 0.1 -> 0.0..100.0 °C
 #
 # Safe to change: ip, port, unit_id, addresses, scale, access, descriptions.
@@ -60,6 +61,15 @@ initial_value = 0.0
 description   = "Pump command: 1 = run, 0 = stop"
 
 [[device.tag]]
+name          = "heater"
+address       = 1
+register      = "coil"
+data_type     = "bool"
+access        = "rw"
+initial_value = 0.0
+description   = "Heater command: software PWM from the ADRC loop"
+
+[[device.tag]]
 name          = "setpoint"
 address       = 10
 register      = "holding"
@@ -67,5 +77,7 @@ data_type     = "word"
 scale         = 0.1
 access        = "rw"
 unit          = "°C"
-initial_value = 60.0
-description   = "Temperature target driven by the simulator"
+description   = "Temperature target for the ADRC heater loop"
+# No initial_value: the core queues physical presets as raw counts, which
+# would double-scale a 0.1-scaled tag. The bench seeds 60 °C in sim.toml;
+# a real PLC keeps its own register value. Set the target in prism-dbg.

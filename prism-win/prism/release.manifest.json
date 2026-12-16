@@ -1,24 +1,24 @@
 {
   "release": {
     "schema": "prism-release-v1",
-    "version": "0.2.0",
-    "created_at": "2026-12-09T16:25:28.900406900+00:00",
+    "version": "0.2.1",
+    "created_at": "2026-12-16T11:26:48.972670700+00:00",
     "files": [
       {
         "path": "devtools/debugger/prism-dbg.exe",
-        "sha256": "3c2b05b7798f0549ef70e1ec01f27907f5db98e8b51e2f289bbf3d2ab228e71a"
+        "sha256": "635439aa9ac556ca77e4ec5398c567d21c98824b8f15c19f796eae7835d66c13"
       },
       {
         "path": "devtools/scanner/prism-scan.exe",
-        "sha256": "587efb39cf04dee6c233a553777510a65eb77fd5a64cb1034fce48e98e9e31f9"
+        "sha256": "821f35c008594a858e7c895d3ae7c33f46c586321c5194844d6f8aff6dcc3069"
       },
       {
         "path": "devtools/scanner/scan.toml",
-        "sha256": "0c9e685178341120d6ad21cd551b2c5df5408c1787eb597e3b2ad89df4fb042f"
+        "sha256": "30668bb97798f733e2fbb3b291642ac908849f29fd0b3e7d8b0b9428237a2ce6"
       },
       {
         "path": "devtools/simulator/prism-sim.exe",
-        "sha256": "4352a75cf0200915214a56b16030eae316b00bb699a95c76357dfd7ddfa00860"
+        "sha256": "09af4eb6962a3f570163d05924c34d93ee1304f89c58d5280733270e28289867"
       },
       {
         "path": "devtools/simulator/sim.toml",
@@ -26,31 +26,31 @@
       },
       {
         "path": "devtools/sniffer/prism-sniff.exe",
-        "sha256": "78ff545f53a499b267472f532df2e88108b276adc9ff521411c8248aa40d6655"
+        "sha256": "0c78de65ef4855f853e83abcbf4ddf910b8f6009df6ba62f4b92a05da6eff8e2"
       },
       {
         "path": "devtools/sniffer/sniff.toml",
-        "sha256": "a1882734331f786cc09b8b07fad04b34687d283ae52ee4df2e7f1da7c19abf77"
+        "sha256": "9f06fa337eca5a8960e6603a10df0e1837055187de6667535a4f1a8ef5fa0d7f"
       },
       {
         "path": "devtools/tooling/generators/mqtt.toml",
-        "sha256": "47d6c92a6588af29be7dbbdafe0aee3cefdbee2bdd7734f03c0df6626e4d6678"
+        "sha256": "b25fe16bd10e58c19ba414123257be31a6888d29df5ff2ab502368b46c76ca5e"
       },
       {
         "path": "devtools/tooling/generators/opc_client.toml",
-        "sha256": "6ca0ed55e2d2f00eb6a042587b8bc7dfc73dc888f18e5a04d537b4ec1fa77c38"
+        "sha256": "50e751308310173fc2a1b65cbd9caf513423111cdc8b1cd9527c5321e156170e"
       },
       {
         "path": "devtools/tooling/generators/opc_server.toml",
-        "sha256": "24e369848024516a706eae4fe07fb69b6fb186dca09f215b88bb6efc1ed853ae"
+        "sha256": "510362c5d982f82a925a126fdfc0c96290796af8606aa772f86dd386dbe95591"
       },
       {
         "path": "devtools/tooling/generators/tags.toml",
-        "sha256": "5e6ef73d8be7ccd0e6b2924fe0a71e3da2f306328a67447146bf25fa76de6960"
+        "sha256": "513b2dff76edf895b681257e00dab4932d469eda676679d156411155e201fe81"
       },
       {
         "path": "prism.exe",
-        "sha256": "70c92076adba14c07adff95d51787275f5e791f911adcee498ff3f7bd9a463d4"
+        "sha256": "94144d830a98b28382dbca588c5b563c8bb374f63533b5b1d26ff92ab160a279"
       },
       {
         "path": "scripts/bindings.toml",
@@ -63,5 +63,5 @@
     ],
     "signer": "ade9d3058663f2bdd80ee2ea1112008d2fbe1d602fd72865f2157c652c53a9a0"
   },
-  "signature": "cd7308bde020234c069f27a8720ab535801d5104273b771c3c7b7a122610fb7fc203936f014fcf4ef5618b213bde22402c3928e7cedd179dcc11c828819c520e"
+  "signature": "1389a156fa1d79bf4e15f2c0da10eaf2dc9153e31ce86a0e689f59acb36454c3043e2fcfcba26005b837824e3fa2abdc3b5df6e0e6b2cc9f77e83aa3ec887d00"
 }

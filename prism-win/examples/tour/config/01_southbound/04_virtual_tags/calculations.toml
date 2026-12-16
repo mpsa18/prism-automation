@@ -27,3 +27,26 @@ data_type     = "bool"
 access        = "rw"
 initial_value = 0.0
 description   = "Operator switch used by scripts and alarms"
+
+# Diagnostics written by the prism-adrc heater loop.
+[[device.tag]]
+name          = "heater_duty"
+data_type     = "float"
+unit          = "%"
+access        = "ro"
+initial_value = 0.0
+description   = "Heater PWM duty produced by the ADRC loop"
+
+[[device.tag]]
+name          = "heater_mode"
+data_type     = "int"
+access        = "ro"
+initial_value = 0
+description   = "ADRC mode: 0 Coarse, 1 Fine, 2 Stagnation, 3 Manual, 4 Fault, 5 Precise"
+
+[[device.tag]]
+name          = "heater_fault"
+data_type     = "int"
+access        = "ro"
+initial_value = 0
+description   = "ADRC heater fault code (0 = none)"

@@ -1,0 +1,105 @@
+# =============================================================================
+# compute/pid/10_example.toml — free PID control loop (commented example)
+#
+# `prism-pid` is a free, unlimited built-in compute module: it reports ABI 0.2
+# and max_blocks = 0, so it needs no license key and any number of blocks may
+# share one instance. Build the artifact with:
+#
+#   cargo build -p compute-plugin-pid --target wasm32-wasip2 --release
+#
+# and copy target/wasm32-wasip2/release/compute_plugin_pid.wasm next to the
+# instance configuration. See docs/05_wasm/05_PID.md for the full reference.
+#
+# This file is a ready-to-edit example, fully commented out: nothing runs until
+# you remove the leading "#" and supply the .wasm file.
+#
+# Paths are relative to the config/ directory.
+# =============================================================================
+
+# [defaults]
+# enabled      = true
+# error_policy = "log_and_hold"   # log_and_hold | disable_block | backoff
+#
+# [[plugin]]
+# id   = "pid"
+# path = "../plugins/pid/compute_plugin_pid.wasm"
+#
+# # One block = one closed loop.
+# [[block]]
+# name      = "temperature_loop"
+# plugin    = "pid"
+# period_ms = 100
+#
+# [block.config]
+# outputs = ["output_value", "u_raw", "p", "i", "d", "mode", "fault"]
+#
+# [block.config.pid]
+# kp = 0.8
+# ki = 0.05
+# kd = 2.0
+# td = 0.5
+# integral_min = -0.5
+# integral_max = 0.5
+# setpoint_weight = 1.0
+# derivative_on_measurement = true
+#
+# [block.config.stages]
+# mode    = "coarse_fine"
+# coarse  = 5.0
+# fine    = 1.0
+#
+# [block.config.safety]
+# watchdog_timeout_ms = 2000
+# safe_output         = 0.0
+# output_limit_low    = 0.0
+# output_limit_high   = 1.0
+# fault_after_bad_ticks = 3
+#
+# [block.config.scaling]
+# eu_min = 0.0
+# eu_max = 100.0
+#
+# [block.config.inputs]
+# pv = 0
+# sp = 1
+#
+# # Tags read by the block, in layout order.
+# [[block.input]]
+# tag = "tour_plc.temperature"
+#
+# [[block.input]]
+# tag = "calculations.temperature_setpoint"
+#
+# # Output tags, in `outputs` order.
+# [[block.output]]
+# tag = "plc.heater_duty"
+#
+# [[block.output]]
+# tag = "calculations.heater_u"
+#
+# [[block.output]]
+# tag = "calculations.heater_p"
+#
+# [[block.output]]
+# tag = "calculations.heater_i"
+#
+# [[block.output]]
+# tag = "calculations.heater_d"
+#
+# [[block.output]]
+# tag = "calculations.heater_mode"
+#
+# [[block.output]]
+# tag = "calculations.heater_fault"
+#
+# # Raise/clear an alarm on the tag while the loop is in Fault.
+# [[block.event]]
+# code     = "fault"
+# tag      = "calculations.heater_fault"
+# priority = "critical"
+# message  = "PID {block}: {code} ({value})"
+#
+# # Optional runtime gains from tags.
+# [[block.param_tag]]
+# name = "kp"
+# tag  = "calculations.heater_kp"

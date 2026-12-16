@@ -1,8 +1,8 @@
 {
   "release": {
     "schema": "prism-release-v1",
-    "version": "0.2.0",
-    "created_at": "2026-12-09T16:25:19.765570800+00:00",
+    "version": "0.2.1",
+    "created_at": "2026-12-16T11:26:49.337374200+00:00",
     "files": [
       {
         "path": "deploy/linux/prism-update.sh",
@@ -10,11 +10,11 @@
       },
       {
         "path": "devtools/debugger/prism-dbg",
-        "sha256": "ee2210138653bc3988f6faeb8fd6c4cfca8267c0bafff38c010549c5691dceba"
+        "sha256": "cf163893d6b14f373cf4d1a2757e2877d27c5ee43f47392ab615c9c321fac4e8"
       },
       {
         "path": "devtools/scanner/prism-scan",
-        "sha256": "5c546ecf937319d74904da979d08a643572596ade8fc7de647050dc42c78f9e3"
+        "sha256": "f5e1430f35df467cffc3c547e55d1a05e53736d0346bf7299bc25c111d5e1dd6"
       },
       {
         "path": "devtools/scanner/scan.toml",
@@ -22,7 +22,7 @@
       },
       {
         "path": "devtools/simulator/prism-sim",
-        "sha256": "da99bc8fa10e923d767b9cbae26e54f6f9aa11f23e2f9efb88b3de4933e790ae"
+        "sha256": "e096919bbc3d6b0c95d964f5d0dacbd4989f330137b0990fba0f2547a1230133"
       },
       {
         "path": "devtools/simulator/sim.toml",
@@ -30,7 +30,7 @@
       },
       {
         "path": "devtools/sniffer/prism-sniff",
-        "sha256": "0e135621a5aa9e2fa679076d1b33531a9c0bd2e6409b70555b1511b6fb88f930"
+        "sha256": "bce1f61df4a76b382c4f3ed0fd3ef1c11aae3d5b62b7a5face6bf861de7eedeb"
       },
       {
         "path": "devtools/sniffer/sniff.toml",
@@ -54,7 +54,7 @@
       },
       {
         "path": "prism",
-        "sha256": "228e16d87c52e2410291c70c5a0cc9bf96b499b74e15724fb7b2d2269c401e51"
+        "sha256": "c3e993588b0d0c632fe6324dbdca03a8e4c5b6ec332fa4c7a33c16b188d733d9"
       },
       {
         "path": "scripts/bindings.toml",
@@ -71,5 +71,5 @@
     ],
     "signer": "ade9d3058663f2bdd80ee2ea1112008d2fbe1d602fd72865f2157c652c53a9a0"
   },
-  "signature": "7a95d4f1bf9e635172030bac8c3362868de3724431f4b0c1a3c1a74a89911153f7344cba637dce94afa38957d9487bc38c95def9b3a6ca25f54e1bff9d717500"
+  "signature": "96f6097113c8058715ee7c615c7fd25c42111fb857ee61187fe9161f8af2338402c407fce6df22e2d474c19a791211706438b9ea5100a0f352a31a4a4ec95305"
 }

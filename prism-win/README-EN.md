@@ -1,4 +1,4 @@
-# Prism 0.2.0 — getting started
+# Prism 0.2.1 — getting started
 
 This is a ready-to-use bundle. Nothing needs to be installed: every program is
 already built and sits next to this file. There are two entry points, from the
@@ -22,7 +22,7 @@ prism-win/
 ```
 
 Documentation ships separately as a single shared archive
-`prism-0.2.0-docs.zip`: download it from the release page and unpack it
+`prism-0.2.1-docs.zip`: download it from the release page and unpack it
 into the root of this bundle to get the `docs/` folder. In the public release
 repository the same folder sits at its root.
 
@@ -170,7 +170,7 @@ are not sold yet. Details: `docs/06_operations/01_LICENSING.md`.
 
 ## Documentation
 
-Documentation is not part of this bundle. Download `prism-0.2.0-docs.zip`
+Documentation is not part of this bundle. Download `prism-0.2.1-docs.zip`
 from the release page and unpack it into the bundle root — the chapters appear
 in `docs/`.
 

@@ -1,0 +1,110 @@
+# =============================================================================
+# 03_wasm/02_compute/control/10_heat.toml — ADRC heater loop
+#
+# PV = tour_plc.temperature, SP = tour_plc.setpoint. The output is a software
+# PWM on the heater coil (tour_plc.heater); diagnostics go to calculations.*.
+# The bench starts at ambient; set the target in prism-dbg:
+#   control set tour_plc.setpoint 60
+#
+# The plant is the dtasm twin in examples/tour/digital-twin/thermal/: a
+# first-order heater with 70 °C rise at full power, tau = 90 s, ambient 20 °C.
+# Holding 60 °C therefore needs about 57 % duty.
+# b0 = gain / tau = 70 / 90 ≈ 0.78 °C per second at u = 1.
+#
+# diag_log prints one ADRC state line every 5 ticks (2 Hz) to the core log;
+# watch it in prism-dbg -> Logs. Disable it after tuning.
+# =============================================================================
+
+[[block]]
+name = "tour_heat_control"
+plugin = "prism-adrc"
+period_ms = 100
+enabled = true
+
+[block.config]
+strategy = "adrc"
+outputs = ["output_value", "u_raw", "mode", "fault"]
+diag_log = true
+
+# Gains mode: kp = beta1 / b0, kd = beta2 / b0.
+# wo is the ESO observer bandwidth: faster than the plant pole 1/tau.
+[block.config.adrc]
+mode = "gains"
+b0 = 0.78
+wo = 0.2             # ESO must be faster than the 90 s plant
+kp = 0.064           # beta1 / b0
+kd = 0.128           # beta2 / b0
+r0 = 0.003           # setpoint profile: ~3 min from 20 to 60 °C
+h0 = 0.1             # ADRC step, s
+delta = 0.01
+alpha1 = 0.75
+alpha2 = 1.5
+
+# Coarse/Fine/Precise by |SP - PV| in °C.
+[block.config.stages]
+mode = "coarse_fine_precise"
+coarse = 5.0
+fine = 1.0
+precise = 0.3
+
+[block.config.stages.gains]
+coarse = { p = 1.2, d = 1.0 }
+fine = { p = 1.0, d = 1.0 }
+precise = { p = 0.5, d = 0.5 }
+
+[block.config.fsm]
+# A thermal loop needs a long stagnation window; 300 ticks = 30 s.
+stagnation_window_ticks = 300
+stagnation_delta_threshold = 0.05
+boost_step = 0.01
+boost_max = 0.2
+# In Coarse the duty changes by at most 0.5 % per 100 ms tick (5 %/s).
+coarse_max_u_step = 0.005
+
+# Software PWM on the heater coil. 2 s period and 100 ms edges give a 5 %
+# minimum duty; the thermal inertia smooths the ripple.
+[block.config.pwm]
+period_ms = 2000
+min_on_ms = 100
+min_off_ms = 100
+
+[block.config.scaling]
+eu_min = 0
+eu_max = 100
+
+[block.config.safety]
+watchdog_timeout_ms = 5000
+safe_output = 0
+output_limit_low = 0
+output_limit_high = 1
+
+[block.config.inputs]
+pv = 0
+sp = 1
+
+# Order matches block.config.inputs: 0 = PV, 1 = SP.
+[[block.input]]
+tag = "tour_plc.temperature"
+[[block.input]]
+tag = "tour_plc.setpoint"
+
+# Order matches block.config.outputs:
+#   0 = PWM output (0/1), 1 = duty (0..100 %), 2 = mode, 3 = fault.
+[[block.output]]
+tag = "tour_plc.heater"
+scale = 1.0
+[[block.output]]
+tag = "calculations.heater_duty"
+scale = 0.01
+[[block.output]]
+tag = "calculations.heater_mode"
+scale = 1.0
+[[block.output]]
+tag = "calculations.heater_fault"
+scale = 1.0
+
+[[block.event]]
+code = "fault"
+tag = "calculations.heater_fault"
+priority = "warning"
+message = "{block}: heater control fault (code {value})"

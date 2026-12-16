@@ -1,0 +1,19 @@
+[package]
+name = "tour-thermal-twin"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Minimal dtasm digital twin of the Prism tour heater"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+flatbuffers = "25"
+
+[profile.release]
+panic = "abort"
+
+# Standalone workspace: this crate is built for wasm32 and is not part of the
+# Prism platform build.
+[workspace]

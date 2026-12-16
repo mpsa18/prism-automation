@@ -115,6 +115,7 @@ add only their transport-specific parts.
 | `poll_interval_ms` | integer | ○, 500 | Pause between successful polling cycles; `0` is invalid; filled from `[defaults.device]` |
 | `timeout_ms` | integer | ○, 2000 | Budget for connect, for one wire request/wave of a read cycle (a block read is one request; parallel TCP sessions start in one wave), for every write and for disconnect; `0` is invalid; filled from `[defaults.device]` |
 | `watchdog` | table | ○ | Poller stall supervision (§1.6) |
+| `retentive` | boolean | ○ | Default `retentive` policy for every tag of this device in the local `[retain]` state file; an explicit tag value wins, the global `[retain] default` sits below it |
 | `failover` | table | ○ | **Reserved**: `target` / `fail_value` / `restore_value` are parsed but not acted upon yet |
 | `[[device.tag]]` | array | ○ | The device's tags (alias: top-level `[[tag]]`) |
 | `[device.tcp]` | table | ✅ for `transport = "tcp"` | §2.1 |
@@ -148,7 +149,7 @@ position/speed.
 | `offset`                   | number                                                 | ○, 0.0             | See `scale`                                                                                            |
 | `eng_max`, `raw_max`       | number                                                 | ○                  | When both are set (>0) and `scale` is omitted (`1.0`), `scale = eng_max / raw_max` is computed at load |
 | `min`, `max`                | number                                                 | ○                  | Engineering limits for **writes** only (MQTT/OPC/debug commands); reads are unaffected                 |
-| `retentive`                 | boolean                                                | ○                  | Keep the last operator value across a restart (`[sql] restore_on_start`). Physical writable commands default to `false` (field is truth: a full-state reply reports the live value, not the saved row); virtual/UI tags default to `true`. See `02_MQTT.md` §8 |
+| `retentive`                 | boolean                                                | ○                  | Keep the last value across a restart. Local `[retain]` file: tag / `[defaults.tag]` > device > `[retain] default` > protocol. SQL bridge: explicit tag / `[defaults.tag]` > protocol. Physical writable commands default to `false` (field is truth); virtual/UI tags default to `true`. See `03_APP_CONFIG.md` § `[retain]` and `02_MQTT.md` §7 |
 | `word_order`               | `"be"`/`"le"`                                          | ○, be              | Overrides the device value for this tag (Dword/Dint/Real)                                              |
 | `byte_order`               | `"be"`/`"le"`                                          | ○, be              | Overrides the device value for this tag                                                                |
 | `byte_permutation`         | `[0..3; 4]`                                           | ○                  | Explicit 4-byte order for 32-bit Modbus values: canonical big-endian byte indices in wire order, e.g. `[2, 3, 0, 1]` = CDAB. Overrides `word_order`/`byte_order`; per-tag only |

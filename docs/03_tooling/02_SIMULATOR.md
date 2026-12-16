@@ -240,9 +240,8 @@ the debugger substitutes a sensor;
 - every transport sees the same image at once; **produced tags are read-only
   over Modbus** (exception 2 — use the Control API instead).
 
-Derivation findings (unsupported types, non-big-endian word order, register
-overlaps, virtual/mapped collisions) are warnings: `prism-sim check` prints
-them and keeps going.
+Derivation findings (unsupported types, register overlaps, virtual/mapped
+collisions) are warnings: `prism-sim check` prints them and keeps going.
 
 ## Tag behaviours
 
@@ -355,9 +354,11 @@ one server.
 One listener per TCP device of `config/01_southbound/01_modbus/**`, bound at
 exactly the configured `ip:port` with the device's unit id (foreign units are
 ignored). FC 1/2/3/4 (read) and 5/6/15/16 (write); exceptions 1 (function), 2
-(address), 3 (value). Values are big-endian with saturation by type; reads of
-unmapped addresses return 0; writes are accepted only to holding registers and
-coils, must cover whole mapped values and are rejected for produced tags.
+(address), 3 (value). Values are big-endian by default and follow the tag's
+configured `byte_permutation`, `word_order` and `byte_order` (with saturation
+by type); reads of unmapped addresses return 0; writes are accepted only to
+holding registers and coils, must cover whole mapped values and are rejected
+for produced tags.
 
 A bind failure names the device and suggests assigning the address to a local
 interface or overriding the endpoint in the bench file (`[modbus] listen`).

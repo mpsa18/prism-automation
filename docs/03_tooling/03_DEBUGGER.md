@@ -739,9 +739,14 @@ TOML file that declares the tag, preserving comments and the rest of the file:
 - 32-bit `[CDAB]`, `[BADC]`, `[REV]` writes `byte_permutation = [2, 3, 0, 1]`,
   `[1, 0, 3, 2]`, `[3, 2, 1, 0]` (`[ABCD]` writes `[0, 1, 2, 3]`).
 
-`Esc` drops the preview without touching the configuration. When the core
-stages a reload for the edited configuration, confirm it with `y` on the Tags
-screen.
+After a successful `Enter` the committed tag's preview is cleared: the row
+shows the live value (with the new order in its config passport) instead of
+reinterpreting that value under the just-accepted order, and a second `Enter`
+reports `no byte-order preview to commit`. `Esc` drops an uncommitted preview
+without touching the configuration. When the watchers stage the reload for the
+edited configuration, confirm it with `y` on the Tags screen; `y`/`n` act on
+every reachable bench endpoint, so Prism and the simulator apply the same
+accepted order together.
 
 Only configured Modbus tags with a TOML source can use the `config/**` commit;
 virtual tags, runtime-only tags, strings, booleans and other non-numeric types
@@ -889,7 +894,10 @@ Keys:
 | `Esc` | Back to Tags |
 | `Shift+V` | Previous screen |
 
-`y` and `n` are the same confirm/dismiss pair as on the Tags screen. `r` writes
+`y` and `n` are the same confirm/dismiss pair as on the Tags screen; they
+confirm or dismiss the staged plan on every reachable endpoint (for example
+both Prism and the simulator), applying the simulator first so wire registers
+and the core decoder switch together. `r` writes
 the Prism service command
 `system.reload = 1`, which schedules a full reload on the core. The simulator
 image has no `system.reload` tag and its Control API has no `reload_full`
